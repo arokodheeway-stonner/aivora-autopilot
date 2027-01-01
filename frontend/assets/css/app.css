@@ -235,3 +235,58 @@ pre.result{white-space:pre-wrap;overflow-wrap:anywhere;background:rgba(255,255,2
 .hero .pill-ok{background:rgba(255,248,240,.16);color:#C9F2DC;border-color:rgba(255,248,240,.45)}
 .hero .pill-warn{background:rgba(242,213,138,.22);color:#F2D58A;border-color:rgba(242,213,138,.55)}
 .hero .pill-bad{background:rgba(255,248,240,.14);color:#FFD9CF;border-color:rgba(255,217,207,.5)}
+
+/* Stage 3: login fit, Advanced disclosure, soft-teal navigation */
+/* 16px inputs prevent focus zoom; 48px fields / 44px+ targets for thumbs */
+input,select,textarea{font-size:16px;min-height:48px;scroll-margin:96px 0}
+textarea{min-height:7rem}
+.btn{min-height:48px}
+.btn-sm{min-height:44px}
+.icon-btn{width:44px;height:44px;flex:0 0 44px}
+.tab,.chip{min-height:44px}
+/* Auth: page scrolls cleanly when the keyboard shrinks the viewport */
+.auth-wrap{min-height:100svh;min-height:100dvh;align-content:center;padding:calc(1rem + env(safe-area-inset-top)) calc(1rem + env(safe-area-inset-right)) calc(1rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left))}
+.auth-card{margin:auto;max-width:100%}
+.auth-card .btn-block{min-height:52px}
+@media(max-width:380px){
+  .auth-wrap{padding-left:.7rem;padding-right:.7rem}
+  .auth-card{padding:1.4rem 1.1rem;border-radius:24px}
+  .auth-card h1{font-size:1.45rem}
+}
+@media(max-height:560px){
+  .auth-wrap{align-content:start}
+  .auth-card{padding:1.1rem 1.2rem}
+  .auth-card .brand{margin-bottom:.5rem}
+  .auth-card .brand-mark{width:34px;height:34px;flex-basis:34px;border-radius:11px}
+  .auth-card h1{font-size:1.35rem}
+  .auth-card label{margin-top:.6rem}
+}
+/* Advanced disclosure (Worker API URL) */
+.advanced{margin-top:1rem;border:1px solid var(--line);border-radius:16px;background:rgba(255,255,255,.55)}
+.advanced summary{display:flex;align-items:center;justify-content:space-between;gap:.6rem;min-height:48px;padding:.55rem .9rem;cursor:pointer;font-weight:700;font-size:.9rem;color:var(--plum);list-style:none}
+.advanced summary::-webkit-details-marker{display:none}
+.advanced summary::after{content:"";width:9px;height:9px;flex:0 0 9px;border-right:2px solid var(--teal-dark);border-bottom:2px solid var(--teal-dark);transform:rotate(45deg);transition:transform .2s;margin-left:auto}
+.advanced[open] summary::after{transform:rotate(225deg)}
+.advanced summary .pill{margin-left:auto}
+.advanced summary .pill + ::after{margin-left:0}
+.advanced-body{padding:0 .9rem .9rem}
+.advanced-body .alert{margin:.2rem 0 .4rem}
+/* Soft teal glass active states (sidebar + bottom bar), plum inactive */
+.sidebar{background:linear-gradient(165deg,rgba(255,255,255,.88),rgba(255,248,240,.78))}
+.side-nav a{min-height:44px;position:relative}
+.side-nav a.active,.bottom-nav a.active{background:rgba(21,158,170,.16);color:var(--teal-dark);box-shadow:inset 0 0 0 1px rgba(21,158,170,.35),inset 0 1px 0 rgba(255,255,255,.8)}
+.side-nav a.active .nav-ico,.bottom-nav a.active .nav-ico{color:var(--teal-dark)}
+.nav-badge{margin-left:auto;background:var(--coral-dark);color:#FFF8F0;font-size:.68rem;font-weight:800;line-height:1;padding:.28rem .45rem;border-radius:999px;min-width:22px;text-align:center}
+.bottom-nav a{position:relative;min-height:56px;justify-content:center}
+.bottom-nav a small{font-size:.7rem}
+.nav-badge-float{position:absolute;top:2px;right:calc(50% - 26px);margin:0}
+/* Topbar never clips at 320px: pill shrinks with ellipsis, icons stay 44px */
+.topbar{gap:.45rem}
+.topbar .brand{flex:0 0 auto}
+#autopilotPill{min-width:0;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:380px){
+  .topbar{padding:.5rem .6rem}
+  .topbar-actions{gap:.35rem}
+  #autopilotPill{font-size:.68rem;padding:.26rem .5rem}
+}
+@media(prefers-reduced-motion:reduce){.advanced summary::after{transition:none}}

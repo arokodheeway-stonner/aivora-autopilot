@@ -8,7 +8,7 @@
   var appEl = document.getElementById("app");
   var authEl = document.getElementById("authApp");
   var shellEl = document.getElementById("shell");
-  var state = { timezone: "Africa/Lagos", settings: null, calMode: "month", calCursor: new Date(), analyticsDays: 7 };
+  var state = { timezone: "Africa/Lagos", settings: null, calMode: "month", calCursor: new Date(), analyticsDays: 7, pendingApprovals: null };
   var CATEGORIES = ["Educational", "AI Tips", "Filmmaking", "Storytelling", "Motivation", "Community", "Promotion", "Pricing / Offer", "Announcement", "Other"];
   var TONES = ["Warm and encouraging", "Professional", "Playful", "Inspirational", "Direct and clear"];
   var TIMEZONES = ["Africa/Lagos", "Africa/Accra", "Africa/Nairobi", "Africa/Johannesburg", "Europe/London", "Europe/Paris", "America/New_York", "America/Chicago", "America/Los_Angeles", "Asia/Dubai", "Asia/Kolkata", "UTC"];
@@ -255,11 +255,73 @@
   }
 
   /* ---------- auth views ---------- */
-  function apiUrlField() {
-    return '<label for="apiUrl">Worker API URL</label>' +
-      '<input id="apiUrl" type="url" inputmode="url" placeholder="https://aivora-autopilot.your-subdomain.workers.dev" value="' + esc(API.getBase()) + '">' +
-      '<p class="field-hint">Stored only in this browser (localStorage). Leave as-is if config.js already has your real Worker URL.' +
-      (API.isPlaceholder() ? ' <strong>The current value is still the placeholder — replace YOUR-SUBDOMAIN with your deployed Worker subdomain.</strong>' : "") + "</p>";
+  /* Worker API URL state: valid = parseable https URL (http allowed only
+   * for localhost development). Placeholder/missing/invalid must be
+   * visible, never hidden inside a collapsed Advanced section. */
+  function apiUrlState() {
+    var value = API.getBase();
+    if (!value) return { value: value, problem: "missing" };
+    if (value.indexOf("YOUR-SUBDOMAIN") !== -1) return { value: value, problem: "placeholder" };
+    try {
+      var u = new URL(value);
+      var local = u.hostname === "localhost" || u.hostname === "127.0.0.1";
+      if (u.protocol === "https:" || (local && u.protocol === "http:")) return { value: value, problem: "" };
+      return { value: value, problem: "invalid" };
+    } catch (e) { return { value: value, problem: "invalid" }; }
+  }
+  function apiUrlField(opts) {
+    opts = opts || {};
+    var st = apiUrlState();
+    var warn = st.problem === "placeholder"
+      ? '<div class="alert alert-warn"><strong>Worker not connected yet.</strong> The API URL is still the placeholder — paste your deployed Worker URL below.</div>'
+      : st.problem === "missing"
+        ? '<div class="alert alert-warn"><strong>No Worker API URL is set.</strong> Paste your deployed Worker URL below.</div>'
+        : st.problem === "invalid"
+          ? '<div class="alert alert-warn"><strong>The Worker API URL looks invalid.</strong> It should be a full https address, e.g. https://aivora-autopilot.your-subdomain.workers.dev</div>'
+          : "";
+    var field = '<label for="apiUrl">Worker API URL</label>' +
+      '<input id="apiUrl" type="url" inputmode="url" autocomplete="url" autocapitalize="none" spellcheck="false" placeholder="https://aivora-autopilot.your-subdomain.workers.dev" value="' + esc(st.value) + '">' +
+      '<p class="field-hint">Stored only in this browser (localStorage). Leave as-is if config.js already has your real Worker URL.</p>';
+    if (!opts.advanced) return warn + field;
+    return '<details class="advanced"' + (st.problem ? " open" : "") + '>' +
+      '<summary><span>Advanced · Worker API URL</span>' +
+      (st.problem ? '<span class="pill pill-warn">Needs setup</span>' : '<span class="pill pill-ok">Connected</span>') +
+      '</summary><div class="advanced-body">' + warn + field +
+      '<div class="row mt"><button type="button" class="btn btn-ghost btn-sm" id="testApiUrlBtn">Test connection</button></div>' +
+      '<div id="apiTestAlert" aria-live="polite"></div></div></details>';
+  }
+  function bindApiUrlAdvanced() {
+    var btn = $("#testApiUrlBtn");
+    if (!btn) return;
+    btn.addEventListener("click", async function () {
+      saveApiUrlFromField();
+      var box = $("#apiTestAlert");
+      var st = apiUrlState();
+      if (st.problem) {
+        box.innerHTML = '<div class="alert alert-warn">Enter a valid https Worker URL first, then test again.</div>';
+        return;
+      }
+      busy(btn, true, "Testing…");
+      try {
+        var health = await API.get("/api/health");
+        box.innerHTML = '<div class="alert alert-ok">Worker reachable' +
+          (health && health.status ? " — status: " + esc(health.status) : "") + ".</div>";
+      } catch (e) {
+        box.innerHTML = '<div class="alert alert-error">' + esc(errMsg(e)) + "</div>";
+      } finally { busy(btn, false); }
+    });
+  }
+  /* Pending-approvals badge: only from data already loaded (dashboard
+   * counts / approvals list) — no extra API calls. */
+  function updateApprovalsBadge() {
+    var n = state.pendingApprovals;
+    $all("[data-approvals-badge]").forEach(function (el) {
+      if (typeof n === "number" && n > 0) {
+        el.textContent = n > 99 ? "99+" : String(n);
+        el.hidden = false;
+        el.setAttribute("aria-label", n + " waiting for approval");
+      } else { el.hidden = true; el.textContent = ""; }
+    });
   }
   function saveApiUrlFromField() {
     var field = $("#apiUrl");
@@ -267,6 +329,15 @@
   }
   function showAuth(html) {
     shellEl.hidden = true; authEl.hidden = false; authEl.innerHTML = html;
+    if (!authEl.dataset.focusScroll) {
+      authEl.dataset.focusScroll = "1";
+      authEl.addEventListener("focusin", function (e) {
+        var t = e.target;
+        if (t && /INPUT|TEXTAREA|SELECT/.test(t.tagName)) {
+          setTimeout(function () { t.scrollIntoView({ block: "center", behavior: "smooth" }); }, 250);
+        }
+      });
+    }
   }
   function authCard(inner) {
     return '<section class="card auth-card"><a class="brand" href="#/login"><span class="brand-mark"><img src="assets/images/aivora-icon.png" alt="AIVORA logo"></span>' +
@@ -279,10 +350,11 @@
       (notice ? '<div class="alert alert-warn">' + esc(notice) + "</div>" : "") +
       '<form id="loginForm"><label for="username">Username</label><input id="username" autocomplete="username" required>' +
       '<label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required>' +
-      apiUrlField() +
+      apiUrlField({ advanced: true }) +
       '<p class="mt"><button type="submit" class="btn btn-primary btn-block" id="loginBtn">Log in</button></p></form>' +
       '<p class="small muted">First time here? If setup has not been done yet, you will be taken to owner setup automatically.</p>'
     ));
+    bindApiUrlAdvanced();
     $("#loginForm").addEventListener("submit", async function (e) {
       e.preventDefault(); saveApiUrlFromField();
       var btn = $("#loginBtn"); busy(btn, true, "Logging in…");
@@ -303,9 +375,10 @@
       '<label for="username">Username</label><input id="username" autocomplete="username" required>' +
       '<label for="password">Password</label><input id="password" type="password" autocomplete="new-password" minlength="8" required>' +
       '<p class="field-hint">At least 8 characters. Never share it — it is sent only to your own Worker.</p>' +
-      apiUrlField() +
+      apiUrlField({ advanced: true }) +
       '<p class="mt"><button type="submit" class="btn btn-coral btn-block" id="setupBtn">Create owner account</button></p></form>'
     ));
+    bindApiUrlAdvanced();
     $("#setupForm").addEventListener("submit", async function (e) {
       e.preventDefault(); saveApiUrlFromField();
       var btn = $("#setupBtn"); busy(btn, true, "Creating…");
@@ -356,6 +429,7 @@
       var ig = accounts.filter(function (a) { return /instagram|ig/i.test(a.platform || ""); })[0] || { platform: "instagram", connected: false };
       var paused = !!ap.paused, enabled = ap.enabled !== false;
       updateAutopilotPill(ap);
+      if (typeof counts.pendingApproval === "number") { state.pendingApprovals = counts.pendingApproval; updateApprovalsBadge(); }
       function stat(label, value, href) {
         var n = fmtNum(value);
         return '<a class="card" href="' + href + '" style="color:inherit"><p class="stat-label">' + esc(label) + '</p>' +
@@ -627,6 +701,7 @@
             items.map(function (i) { return contentCard(i, { approval: true }); }).join("") + "</div>"
           : emptyState("check", "Queue is clear", "No posts are waiting for approval right now.",
               '<p class="mt"><a class="btn btn-primary btn-sm" href="#/create">Create content</a></p>'));
+      state.pendingApprovals = items.length; updateApprovalsBadge();
       var byId = {}; items.forEach(function (i) { byId[i.id] = i; });
       bindContentActions(appEl, byId, viewApprovals);
     } catch (e) { appEl.innerHTML = pageHead("Approvals", "Approval queue", "") + errorState(e, "approvals"); bindRetry(appEl); }
@@ -1377,6 +1452,6 @@
     viewLogin("Your session has expired. Please log in again.");
   });
   document.getElementById("logoutBtnSide").addEventListener("click", doLogout);
-  setAutopilotPill(API.isPlaceholder() ? "not-connected" : "error");
+  setAutopilotPill("not-connected"); // until settings/dashboard confirm a state
   render();
 })();
