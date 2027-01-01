@@ -312,3 +312,32 @@ textarea{min-height:7rem}
 @keyframes skeleton-shine{from{background-position:180% 0}to{background-position:-20% 0}}
 @media(max-width:900px){.app-foot{display:none}.dash-bottom{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.skeleton{animation:none}}
+
+/* Stage 5: all-pages consistency, gentle motion, calendar on phone */
+@keyframes rise-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.app>*{animation:rise-in .35s ease both}
+.app>*:nth-child(2){animation-delay:.04s}
+.app>*:nth-child(3){animation-delay:.08s}
+.app>*:nth-child(4){animation-delay:.12s}
+.btn:active,.tab:active,.chip:active,.more-tile:active{transform:scale(.98)}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid rgba(21,158,170,.55);outline-offset:2px}
+.check-row label{min-height:44px}
+.switch{height:44px}
+.switch span{top:7px;height:30px}
+.switch span::after{top:3px}
+.tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:.3rem;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{flex:0 0 auto}
+.cal-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:.4rem;border-radius:18px}
+.cal-scroll .cal-grid{min-width:620px}
+.cal-scroll .week-grid{min-width:700px}
+.cal-event{min-height:34px;display:flex;align-items:center}
+@media(max-width:900px){
+  .cal-day{min-height:92px;padding:.4rem}
+  .cal-event{font-size:.72rem;padding:.35rem .4rem}
+  .week-col{min-height:160px;padding:.45rem}
+  .list-item{gap:.7rem}
+  .media-grid{grid-template-columns:repeat(auto-fill,minmax(min(160px,100%),1fr))}
+}
+.more-tile{min-height:118px}
+@media(prefers-reduced-motion:reduce){.app>*{animation:none}}
