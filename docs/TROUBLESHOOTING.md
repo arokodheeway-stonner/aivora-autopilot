@@ -156,3 +156,15 @@ node --test "tests/*.test.mjs"
 - A classification failure (e.g. a discount caption classified AUTO) is
   a real safety bug: promotions/pricing must always require approval.
   Do not weaken the test to make it pass.
+
+## Media upload / image generation says "not configured"
+
+- `media_storage_not_configured` — `SUPABASE_URL` is blank in
+  `worker/wrangler.toml` (redeploy after editing) or the
+  `SUPABASE_SERVICE_ROLE_KEY` Worker secret is missing. See
+  [SUPABASE_SETUP.md](SUPABASE_SETUP.md).
+- `ai_image_model_not_configured` — set an image model in
+  Settings → AI provider, or the `AI_IMAGE_MODEL` Worker variable.
+- A post stuck on **VIDEO REQUIRED** is working as designed: upload your
+  video from the post card, Create page, or Media Library. It cannot be
+  approved or published until you supply the video.

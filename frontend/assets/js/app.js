@@ -8,12 +8,55 @@
   var appEl = document.getElementById("app");
   var authEl = document.getElementById("authApp");
   var shellEl = document.getElementById("shell");
-  var state = { timezone: "Africa/Lagos", settings: null, calMode: "month", calCursor: new Date(), analyticsDays: 7 };
-  var CATEGORIES = ["Educational", "AI Tips", "Filmmaking", "Storytelling", "Motivation", "Community", "Promotion", "Pricing / Offer", "Announcement", "Other"];
+  var state = { timezone: "Africa/Lagos", settings: null, calMode: "month", calCursor: new Date(), analyticsDays: 7, pendingApprovals: null };
+  /* Fallback mirrors the seeded content_categories rows; the Worker rejects
+     unknown category ids, so option values must be ids, labels are names. */
+  var CATEGORIES = [
+    { id: "ai-education", name: "AI Education", mode: "AUTO" },
+    { id: "ai-tutorial", name: "AI Tutorial", mode: "AUTO" },
+    { id: "ai-tools", name: "AI Tools", mode: "AUTO" },
+    { id: "creator-education", name: "Creator Education", mode: "AUTO" },
+    { id: "motivation", name: "Motivation", mode: "AUTO" },
+    { id: "marketing", name: "Marketing", mode: "APPROVAL" },
+    { id: "promotion", name: "Promotion", mode: "APPROVAL" },
+    { id: "announcement", name: "Announcement", mode: "APPROVAL" }
+  ];
   var TONES = ["Warm and encouraging", "Professional", "Playful", "Inspirational", "Direct and clear"];
   var TIMEZONES = ["Africa/Lagos", "Africa/Accra", "Africa/Nairobi", "Africa/Johannesburg", "Europe/London", "Europe/Paris", "America/New_York", "America/Chicago", "America/Los_Angeles", "Asia/Dubai", "Asia/Kolkata", "UTC"];
 
   /* ---------- helpers ---------- */
+  /* One inline SVG line-icon set (stroke currentColor, 1.8, rounded caps).
+     Replaces all text-symbol icons. Names match the static nav in index.html. */
+  var ICON_PATHS = {
+    home: "<path d=\"M4 11.5 12 4l8 7.5\"/><path d=\"M6 10v9h12v-9\"/><path d=\"M10 19v-5h4v5\"/>",
+    sparkles: "<path d=\"M12 4l1.7 4.3L18 10l-4.3 1.7L12 16l-1.7-4.3L6 10l4.3-1.7z\"/><path d=\"M19 15l.8 2 2 .8-2 .8L19 20.6l-.8-2-2-.8 2-.8z\"/>",
+    calendar: "<rect x=\"4\" y=\"6\" width=\"16\" height=\"14\" rx=\"3\"/><path d=\"M4 10.5h16M8.5 4v4M15.5 4v4\"/>",
+    check: "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"m8.5 12.2 2.4 2.4 4.6-5\"/>",
+    content: "<path d=\"M8 6h12M8 12h12M8 18h12\"/><circle cx=\"4.5\" cy=\"6\" r=\"1\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"4.5\" cy=\"12\" r=\"1\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"4.5\" cy=\"18\" r=\"1\" fill=\"currentColor\" stroke=\"none\"/>",
+    media: "<rect x=\"4\" y=\"5\" width=\"16\" height=\"14\" rx=\"3\"/><circle cx=\"9\" cy=\"10\" r=\"1.6\"/><path d=\"m5 17 4.5-4 3 2.6L16 12l3 3\"/>",
+    assistant: "<path d=\"M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1\"/><circle cx=\"12\" cy=\"12\" r=\"3.2\"/>",
+    chart: "<path d=\"M4 4v15a1 1 0 0 0 1 1h15\"/><path d=\"M8 16v-5M12 16V8M16 16v-8\"/>",
+    comments: "<path d=\"M20 12a7.5 7.5 0 0 1-7.5 7.5c-1.2 0-2.4-.3-3.4-.8L4 20l1.3-5A7.5 7.5 0 1 1 20 12z\"/><path d=\"M8.5 10.5h7M8.5 13.5h4.5\"/>",
+    bell: "<path d=\"M6 16v-5a6 6 0 1 1 12 0v5l1.5 3h-15z\"/><path d=\"M10 21a2.2 2.2 0 0 0 4 0\"/>",
+    accounts: "<circle cx=\"12\" cy=\"8.5\" r=\"3.5\"/><path d=\"M5 20a7 7 0 0 1 14 0\"/>",
+    settings: "<path d=\"M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1\"/><circle cx=\"16\" cy=\"7\" r=\"2\"/><circle cx=\"10\" cy=\"12\" r=\"2\"/><circle cx=\"18\" cy=\"17\" r=\"2\"/>",
+    more: "<circle cx=\"5\" cy=\"12\" r=\"1.4\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"12\" cy=\"12\" r=\"1.4\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"19\" cy=\"12\" r=\"1.4\" fill=\"currentColor\" stroke=\"none\"/>",
+    alert: "<path d=\"M12 4 2.8 20h18.4z\"/><path d=\"M12 10v4.5\"/><circle cx=\"12\" cy=\"17.2\" r=\"1\" fill=\"currentColor\" stroke=\"none\"/>",
+    refresh: "<path d=\"M20 12a8 8 0 1 1-2.3-5.6\"/><path d=\"M20 3.5V8h-4.5\"/>",
+    prev: "<path d=\"m14.5 5.5-6.5 6.5 6.5 6.5\"/>",
+    next: "<path d=\"m9.5 5.5 6.5 6.5-6.5 6.5\"/>",
+    video: "<rect x=\"3\" y=\"6\" width=\"13\" height=\"12\" rx=\"3\"/><path d=\"m16 10.5 5-3v9l-5-3z\"/>",
+    upload: "<path d=\"M12 16V5M7.5 9.5 12 5l4.5 4.5\"/><path d=\"M4 19h16\"/>",
+    search: "<circle cx=\"11\" cy=\"11\" r=\"6.5\"/><path d=\"m16 16 4.5 4.5\"/>",
+    trash: "<path d=\"M4 7h16M9 7V5h6v2M6.5 7l1 13h9l1-13M10 11v6M14 11v6\"/>",
+    eye: "<path d=\"M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>",
+    external: "<path d=\"M14 5h5v5\"/><path d=\"M19 5l-7 7\"/><path d=\"M19 14v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5\"/>"
+  };
+  function icon(name) {
+    return '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
+      (ICON_PATHS[name] || ICON_PATHS.sparkles) + "</svg>";
+  }
+
   function esc(v) {
     return String(v === null || v === undefined ? "" : v)
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
@@ -37,19 +80,29 @@
   function loading(label) {
     return '<div class="card state"><div class="spinner" aria-hidden="true"></div><p class="muted">' + esc(label || "Loading…") + "</p></div>";
   }
-  function emptyState(icon, title, body, actionHtml) {
-    return '<div class="card state"><span class="state-ico" aria-hidden="true">' + esc(icon) + "</span><h2>" + esc(title) +
+  function emptyState(iconName, title, body, actionHtml) {
+    return '<div class="card state"><span class="state-ico" aria-hidden="true">' + icon(iconName) + "</span><h2>" + esc(title) +
       '</h2><p class="muted">' + esc(body) + "</p>" + (actionHtml || "") + "</div>";
   }
+  function notConnectedState() {
+    return '<div class="card state"><span class="state-ico" aria-hidden="true">' + icon("alert") + '</span>' +
+      "<h2>Worker not connected yet</h2>" +
+      '<p class="muted">The dashboard is ready, but it cannot reach your Cloudflare Worker yet — ' +
+      "the API URL is still the placeholder. Deploy the Worker, then paste its real URL in " +
+      "Settings (or on the login screen). Nothing can publish until this is connected.</p>" +
+      '<p class="small">API URL in use: <code>' + esc(API.getBase() || "(none)") + "</code></p>" +
+      '<p><a class="btn btn-primary btn-sm" href="#/settings">Set API URL in Settings</a></p></div>';
+  }
   function errorState(e, retryRoute) {
+    if (API.isPlaceholder()) return notConnectedState();
     var extra = "";
     if (e && e.error === "ai_not_configured") {
       extra = '<p><a class="btn btn-primary btn-sm" href="#/settings">Configure AI provider in Settings</a></p>';
-    } else if (API.isPlaceholder() || (e && e.status === 0)) {
+    } else if (e && e.status === 0) {
       extra = '<p class="small">API URL in use: <code>' + esc(API.getBase() || "(none)") + '</code></p>' +
-        '<p><a class="btn btn-primary btn-sm" href="#/settings">Set API URL in Settings</a></p>';
+        '<p><a class="btn btn-primary btn-sm" href="#/settings">Check API URL in Settings</a></p>';
     }
-    return '<div class="card state"><span class="state-ico" aria-hidden="true">⚠</span><h2>Could not load this</h2>' +
+    return '<div class="card state"><span class="state-ico" aria-hidden="true">' + icon("alert") + '</span><h2>Could not load this</h2>' +
       '<p class="muted">' + esc(errMsg(e)) + "</p>" + extra +
       (retryRoute ? '<p><button type="button" class="btn btn-ghost btn-sm" data-retry="' + esc(retryRoute) + '">Try again</button></p>' : "") + "</div>";
   }
@@ -71,6 +124,14 @@
     if (v === null || v === undefined || v === "") return null;
     var n = Number(v);
     return isNaN(n) ? null : n.toLocaleString("en-GB");
+  }
+  function localInputValue(v) {
+    if (!v) return "";
+    var d = new Date(v);
+    if (isNaN(d.getTime())) return "";
+    var pad = function (n) { return String(n).padStart(2, "0"); };
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
+      "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
   }
   function asArray(v) {
     if (Array.isArray(v)) return v;
@@ -100,8 +161,8 @@
   }
   function busy(btn, on, label) {
     if (!btn) return;
-    if (on) { btn.dataset.label = btn.textContent; btn.disabled = true; btn.textContent = label || "Working…"; }
-    else { btn.disabled = false; if (btn.dataset.label) btn.textContent = btn.dataset.label; }
+    if (on) { btn.dataset.label = btn.innerHTML; btn.disabled = true; btn.textContent = label || "Working…"; }
+    else { btn.disabled = false; if (btn.dataset.label) btn.innerHTML = btn.dataset.label; }
   }
   function confirmAction(message) { return window.confirm(message); }
   function openModal(html) {
@@ -122,8 +183,14 @@
     var when = item.scheduledAt ? "Scheduled " + fmtDate(item.scheduledAt)
       : item.publishedAt ? "Published " + fmtDate(item.publishedAt)
       : "Created " + fmtDate(item.createdAt);
+    var waitingVideo = item.waitingForVideo || item.mediaStatus === "waiting_for_video" ||
+      (item.mediaRequirement === "video" && !item.videoUrl && !item.mediaId);
     var thumb = img ? '<img class="thumb" src="' + esc(img) + '" alt="" loading="lazy">'
-      : '<span class="thumb thumb-placeholder" aria-hidden="true">✦</span>';
+      : '<span class="thumb thumb-placeholder" aria-hidden="true">' + icon(waitingVideo ? "video" : "sparkles") + "</span>";
+    var mediaBadge = waitingVideo
+      ? '<p class="small"><span class="pill pill-bad">' + icon("video") + ' VIDEO REQUIRED — waiting for your video</span></p>'
+      : (item.mediaRequirement === "video" && (item.videoUrl || item.mediaId)
+        ? '<p class="small"><span class="pill pill-teal">' + icon("video") + ' Video attached</span></p>' : "");
     var classification = item.classification
       ? '<p class="small"><span class="pill ' + (/approval|sensitive|promo|pric/i.test(item.classification) ? "pill-warn" : "pill-teal") + '">' +
         esc(item.classification) + "</span>" +
@@ -136,13 +203,15 @@
         '<button type="button" class="btn btn-danger btn-sm" data-act="reject" data-id="' + esc(item.id) + '">Reject</button>' : "") +
       '<button type="button" class="btn btn-gold btn-sm" data-act="publish-now" data-id="' + esc(item.id) + '">Publish now</button>' +
       '<button type="button" class="btn btn-ghost btn-sm" data-act="schedule" data-id="' + esc(item.id) + '">Schedule</button>' +
+      (waitingVideo ? '<label class="btn btn-coral btn-sm">' + icon("upload") + ' Upload video' +
+        '<input type="file" accept="video/*" hidden data-video-upload="' + esc(item.id) + '"></label>' : "") +
       '<button type="button" class="btn btn-danger btn-sm" data-act="cancel" data-id="' + esc(item.id) + '">Cancel</button></div>';
     return '<article class="card list-item">' + thumb + '<div class="item-main">' +
       '<div class="row-between"><span class="item-title">' + esc(item.title || item.topic || "Untitled post") + "</span>" + statusBadge(item.status) + "</div>" +
       '<p class="small muted">' + esc(platformLabel(item.platforms)) + (item.category ? " · " + esc(item.category) : "") + " · " + esc(when) + "</p>" +
       (item.caption ? '<p class="caption-preview clamp">' + esc(item.caption) + "</p>" : "") +
       (item.hashtags ? '<p class="small" style="color:var(--teal-dark)">' + esc(Array.isArray(item.hashtags) ? item.hashtags.join(" ") : item.hashtags) + "</p>" : "") +
-      classification +
+      classification + mediaBadge +
       (item.error ? '<div class="alert alert-error">' + esc(item.error) + "</div>" : "") +
       actions + "</div></article>";
   }
@@ -168,6 +237,20 @@
         } catch (e) { toast(errMsg(e), "error"); busy(btn, false); }
       });
     });
+    $all("[data-video-upload]", root).forEach(function (input) {
+      input.addEventListener("change", async function () {
+        var file = input.files && input.files[0];
+        if (!file) return;
+        var postId = input.getAttribute("data-video-upload");
+        var form = new FormData(); form.append("file", file); form.append("postId", postId);
+        toast("Uploading your video…");
+        try {
+          await API.upload("/api/media/upload", form);
+          toast("Video uploaded and attached. Preview it before approval or scheduling.", "ok");
+          if (refresh) refresh(); else render();
+        } catch (e) { toast(errMsg(e), "error"); }
+      });
+    });
   }
   function previewContent(item, refresh) {
     var img = safeUrl(item.imageUrl), vid = safeUrl(item.videoUrl);
@@ -175,7 +258,9 @@
       '<div class="row-between"><h2>' + esc(item.title || item.topic || "Post preview") + "</h2>" + statusBadge(item.status) + "</div>" +
       '<p class="small muted">' + esc(platformLabel(item.platforms)) + (item.category ? " · " + esc(item.category) : "") + "</p>" +
       (img ? '<img class="preview" src="' + esc(img) + '" alt="Post image">' : "") +
-      (vid ? '<p><a href="' + esc(vid) + '" target="_blank" rel="noopener noreferrer">Open attached video ↗</a></p>' : "") +
+      (vid ? '<video class="preview" src="' + esc(vid) + '" controls preload="metadata" playsinline></video>' : "") +
+      (item.waitingForVideo || item.mediaStatus === "waiting_for_video"
+        ? '<div class="alert alert-warn"><strong>VIDEO REQUIRED.</strong> Upload your video for this post — it cannot be approved or published until you supply one. Autopilot never generates videos.</div>' : "") +
       '<p class="caption-preview mt">' + esc(item.caption || "(No caption yet)") + "</p>" +
       (item.hashtags ? '<p style="color:var(--teal-dark)">' + esc(Array.isArray(item.hashtags) ? item.hashtags.join(" ") : item.hashtags) + "</p>" : "") +
       (item.classification ? '<p class="small"><strong>Classification:</strong> ' + esc(item.classification) +
@@ -218,11 +303,73 @@
   }
 
   /* ---------- auth views ---------- */
-  function apiUrlField() {
-    return '<label for="apiUrl">Worker API URL</label>' +
-      '<input id="apiUrl" type="url" inputmode="url" placeholder="https://aivora-autopilot.your-subdomain.workers.dev" value="' + esc(API.getBase()) + '">' +
-      '<p class="field-hint">Stored only in this browser (localStorage). Leave as-is if config.js already has your real Worker URL.' +
-      (API.isPlaceholder() ? ' <strong>The current value is still the placeholder — replace YOUR-SUBDOMAIN with your deployed Worker subdomain.</strong>' : "") + "</p>";
+  /* Worker API URL state: valid = parseable https URL (http allowed only
+   * for localhost development). Placeholder/missing/invalid must be
+   * visible, never hidden inside a collapsed Advanced section. */
+  function apiUrlState() {
+    var value = API.getBase();
+    if (!value) return { value: value, problem: "missing" };
+    if (value.indexOf("YOUR-SUBDOMAIN") !== -1) return { value: value, problem: "placeholder" };
+    try {
+      var u = new URL(value);
+      var local = u.hostname === "localhost" || u.hostname === "127.0.0.1";
+      if (u.protocol === "https:" || (local && u.protocol === "http:")) return { value: value, problem: "" };
+      return { value: value, problem: "invalid" };
+    } catch (e) { return { value: value, problem: "invalid" }; }
+  }
+  function apiUrlField(opts) {
+    opts = opts || {};
+    var st = apiUrlState();
+    var warn = st.problem === "placeholder"
+      ? '<div class="alert alert-warn"><strong>Worker not connected yet.</strong> The API URL is still the placeholder — paste your deployed Worker URL below.</div>'
+      : st.problem === "missing"
+        ? '<div class="alert alert-warn"><strong>No Worker API URL is set.</strong> Paste your deployed Worker URL below.</div>'
+        : st.problem === "invalid"
+          ? '<div class="alert alert-warn"><strong>The Worker API URL looks invalid.</strong> It should be a full https address, e.g. https://aivora-autopilot.your-subdomain.workers.dev</div>'
+          : "";
+    var field = '<label for="apiUrl">Worker API URL</label>' +
+      '<input id="apiUrl" type="url" inputmode="url" autocomplete="url" autocapitalize="none" spellcheck="false" placeholder="https://aivora-autopilot.your-subdomain.workers.dev" value="' + esc(st.value) + '">' +
+      '<p class="field-hint">Stored only in this browser (localStorage). Leave as-is if config.js already has your real Worker URL.</p>';
+    if (!opts.advanced) return warn + field;
+    return '<details class="advanced"' + (st.problem ? " open" : "") + '>' +
+      '<summary><span>Advanced · Worker API URL</span>' +
+      (st.problem ? '<span class="pill pill-warn">Needs setup</span>' : '<span class="pill pill-ok">Connected</span>') +
+      '</summary><div class="advanced-body">' + warn + field +
+      '<div class="row mt"><button type="button" class="btn btn-ghost btn-sm" id="testApiUrlBtn">Test connection</button></div>' +
+      '<div id="apiTestAlert" aria-live="polite"></div></div></details>';
+  }
+  function bindApiUrlAdvanced() {
+    var btn = $("#testApiUrlBtn");
+    if (!btn) return;
+    btn.addEventListener("click", async function () {
+      saveApiUrlFromField();
+      var box = $("#apiTestAlert");
+      var st = apiUrlState();
+      if (st.problem) {
+        box.innerHTML = '<div class="alert alert-warn">Enter a valid https Worker URL first, then test again.</div>';
+        return;
+      }
+      busy(btn, true, "Testing…");
+      try {
+        var health = await API.get("/api/health");
+        box.innerHTML = '<div class="alert alert-ok">Worker reachable' +
+          (health && health.status ? " — status: " + esc(health.status) : "") + ".</div>";
+      } catch (e) {
+        box.innerHTML = '<div class="alert alert-error">' + esc(errMsg(e)) + "</div>";
+      } finally { busy(btn, false); }
+    });
+  }
+  /* Pending-approvals badge: only from data already loaded (dashboard
+   * counts / approvals list) — no extra API calls. */
+  function updateApprovalsBadge() {
+    var n = state.pendingApprovals;
+    $all("[data-approvals-badge]").forEach(function (el) {
+      if (typeof n === "number" && n > 0) {
+        el.textContent = n > 99 ? "99+" : String(n);
+        el.hidden = false;
+        el.setAttribute("aria-label", n + " waiting for approval");
+      } else { el.hidden = true; el.textContent = ""; }
+    });
   }
   function saveApiUrlFromField() {
     var field = $("#apiUrl");
@@ -230,9 +377,18 @@
   }
   function showAuth(html) {
     shellEl.hidden = true; authEl.hidden = false; authEl.innerHTML = html;
+    if (!authEl.dataset.focusScroll) {
+      authEl.dataset.focusScroll = "1";
+      authEl.addEventListener("focusin", function (e) {
+        var t = e.target;
+        if (t && /INPUT|TEXTAREA|SELECT/.test(t.tagName)) {
+          setTimeout(function () { t.scrollIntoView({ block: "center", behavior: "smooth" }); }, 250);
+        }
+      });
+    }
   }
   function authCard(inner) {
-    return '<section class="card auth-card"><a class="brand" href="#/login"><span class="brand-mark" aria-hidden="true">A</span>' +
+    return '<section class="card auth-card"><a class="brand" href="#/login"><span class="brand-mark"><img src="assets/images/aivora-icon.png" alt="AIVORA logo"></span>' +
       '<span class="brand-text"><strong>AIVORA</strong><small>AUTOPILOT</small></span></a>' + inner + "</section>";
   }
   function viewLogin(notice) {
@@ -242,10 +398,11 @@
       (notice ? '<div class="alert alert-warn">' + esc(notice) + "</div>" : "") +
       '<form id="loginForm"><label for="username">Username</label><input id="username" autocomplete="username" required>' +
       '<label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required>' +
-      apiUrlField() +
+      apiUrlField({ advanced: true }) +
       '<p class="mt"><button type="submit" class="btn btn-primary btn-block" id="loginBtn">Log in</button></p></form>' +
       '<p class="small muted">First time here? If setup has not been done yet, you will be taken to owner setup automatically.</p>'
     ));
+    bindApiUrlAdvanced();
     $("#loginForm").addEventListener("submit", async function (e) {
       e.preventDefault(); saveApiUrlFromField();
       var btn = $("#loginBtn"); busy(btn, true, "Logging in…");
@@ -266,9 +423,10 @@
       '<label for="username">Username</label><input id="username" autocomplete="username" required>' +
       '<label for="password">Password</label><input id="password" type="password" autocomplete="new-password" minlength="8" required>' +
       '<p class="field-hint">At least 8 characters. Never share it — it is sent only to your own Worker.</p>' +
-      apiUrlField() +
+      apiUrlField({ advanced: true }) +
       '<p class="mt"><button type="submit" class="btn btn-coral btn-block" id="setupBtn">Create owner account</button></p></form>'
     ));
+    bindApiUrlAdvanced();
     $("#setupForm").addEventListener("submit", async function (e) {
       e.preventDefault(); saveApiUrlFromField();
       var btn = $("#setupBtn"); busy(btn, true, "Creating…");
@@ -309,79 +467,167 @@
       '<a class="btn btn-primary btn-sm" href="#/accounts">Connect</a></div>';
   }
   async function viewDashboard() {
-    appEl.innerHTML = pageHead("Home", "Dashboard", "") + loading("Loading your dashboard…");
+    appEl.innerHTML = pageHead("Home", "Dashboard", "") +
+      '<div class="skeleton-wrap" aria-hidden="true"><div class="skeleton skeleton-hero"></div>' +
+      '<div class="grid grid-2"><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div></div></div>' +
+      '<p class="muted small" role="status">Loading your dashboard…</p>';
     try {
-      var d = await API.get("/api/dashboard");
+      var results = await Promise.all([
+        API.get("/api/dashboard"),
+        API.get("/api/content?status=PENDING_APPROVAL&limit=3").catch(function () { return null; }),
+        API.get("/api/analytics/summary?days=7&live=0").catch(function () { return null; })
+      ]);
+      var d = results[0] || {};
+      var pendingPreview = results[1] ? asArray(results[1].items || results[1].content || results[1]) : [];
+      var analytics = results[2];
       var ap = d.autopilot || {};
       var counts = d.counts || {};
+      function countOf(top, key) {
+        if (typeof d[top] === "number") return d[top];
+        if (typeof counts[key] === "number") return counts[key];
+        return null;
+      }
+      var pending = countOf("pendingApprovals", "PENDING_APPROVAL");
+      var scheduled = countOf("scheduled", "SCHEDULED");
+      var published = countOf("published", "PUBLISHED");
+      var failed = countOf("failed", "FAILED");
       var accounts = asArray(d.accounts);
       var fb = accounts.filter(function (a) { return /facebook|fb/i.test(a.platform || ""); })[0] || { platform: "facebook", connected: false };
       var ig = accounts.filter(function (a) { return /instagram|ig/i.test(a.platform || ""); })[0] || { platform: "instagram", connected: false };
       var paused = !!ap.paused, enabled = ap.enabled !== false;
       updateAutopilotPill(ap);
-      function stat(label, value, href) {
-        var n = fmtNum(value);
-        return '<a class="card" href="' + href + '" style="color:inherit"><p class="stat-label">' + esc(label) + '</p>' +
-          '<p class="stat-num">' + (n === null ? "—" : esc(n)) + "</p>" +
-          (n === null ? '<p class="small muted">Unavailable</p>' : "") + "</a>";
-      }
-      var recent = asArray(d.recentActivity);
+      if (typeof pending === "number") { state.pendingApprovals = pending; updateApprovalsBadge(); }
       var upcoming = asArray(d.upcoming);
+      var recentPublished = asArray(d.recentPublished);
+      function num(v) { var n = fmtNum(v); return n === null ? "—" : esc(n); }
+      function sectionHead(iconName, title, href, linkLabel) {
+        return '<div class="row-between"><h2 class="section-title">' + icon(iconName) + " " + esc(title) + "</h2>" +
+          (href ? '<a class="small section-link" href="' + href + '">' + esc(linkLabel || "View all") + "</a>" : "") + "</div>";
+      }
+      /* Engagement: real snapshot totals only (live=0, no Meta call from dashboard). */
+      var engHtml;
+      var totals = analytics && analytics.platforms ? analytics.platforms : null;
+      var fbT = totals && totals.facebook ? totals.facebook.totals || {} : {};
+      var igT = totals && totals.instagram ? totals.instagram.totals || {} : {};
+      if (fmtNum(fbT.engagement) !== null || fmtNum(igT.engagement) !== null ||
+          fmtNum(fbT.reach) !== null || fmtNum(igT.reach) !== null) {
+        engHtml = '<div class="mini-stats">' +
+          '<div><p class="stat-label">FB engagement · 7d</p><p class="stat-num-sm">' + num(fbT.engagement) + "</p></div>" +
+          '<div><p class="stat-label">IG engagement · 7d</p><p class="stat-num-sm">' + num(igT.engagement) + "</p></div>" +
+          '<div><p class="stat-label">FB reach · 7d</p><p class="stat-num-sm">' + num(fbT.reach) + "</p></div>" +
+          '<div><p class="stat-label">IG reach · 7d</p><p class="stat-num-sm">' + num(igT.reach) + "</p></div></div>" +
+          '<p class="field-hint">From stored Meta snapshots. “—” means Meta did not provide it.</p>';
+      } else {
+        engHtml = '<p><span class="pill pill-warn">Unavailable</span></p>' +
+          '<p class="small muted">No engagement data yet. Connect Facebook/Instagram and run an analytics sync — numbers are never estimated.</p>';
+      }
+      /* Recent activity derived only from real payload items. */
+      var activity = recentPublished.map(function (i) {
+          return { label: "Published", item: i, at: i.publishedAt || i.updatedAt || i.createdAt };
+        }).concat(upcoming.map(function (i) {
+          return { label: i.status === "APPROVED" ? "Approved, awaiting publish" : "Scheduled", item: i, at: i.scheduledAt || i.createdAt };
+        })).sort(function (a, b) { return String(b.at || "").localeCompare(String(a.at || "")); }).slice(0, 5);
       appEl.innerHTML =
-        '<section class="hero mb"><p class="eyebrow">AIVORA AUTOPILOT</p>' +
+        '<div class="grid grid-2 mb dash-top">' +
+        '<section class="hero"><p class="eyebrow">AIVORA AUTOPILOT</p>' +
         "<h1>Welcome" + (API.username() ? ", " + esc(API.username()) : "") + "</h1>" +
         "<p>" + (!enabled ? "Autopilot is switched off. Turn it on in Settings when you are ready."
           : paused ? "Autopilot is paused — nothing will publish automatically until you resume."
-          : "Autopilot is on. Routine educational posts can publish automatically; promotions, pricing and sensitive content will always wait for your approval.") + "</p>" +
+          : "Autopilot is on.") + "</p>" +
+        '<p class="hero-rule">Routine educational posts may auto-publish; promotions, pricing and sensitive content always wait for your approval.</p>' +
         '<div class="row mt"><span class="pill ' + (!enabled ? "pill-bad" : paused ? "pill-warn" : "pill-ok") + '">' +
-          (!enabled ? "Autopilot off" : paused ? "Autopilot paused" : "Autopilot active") + "</span>" +
-          '<button type="button" class="btn btn-gold btn-sm" id="pauseResumeBtn">' + (paused ? "Resume autopilot" : "Pause autopilot") + "</button></div></section>" +
-        '<div class="grid grid-4 mb">' +
-          stat("Published today", counts.publishedToday, "#/content") +
-          stat("Pending approval", counts.pendingApproval, "#/approvals") +
-          stat("Scheduled", counts.scheduled, "#/calendar") +
-          stat("Failed", counts.failed, "#/content") +
+          (!enabled ? "Autopilot: Off" : paused ? "Autopilot: Paused" : "Autopilot: On") + "</span>" +
+          (enabled
+            ? '<button type="button" class="btn btn-gold btn-sm" id="pauseResumeBtn">' + (paused ? "Resume autopilot" : "Pause autopilot") + "</button>"
+            : '<a class="btn btn-gold btn-sm" href="#/settings">Open Settings</a>') +
         "</div>" +
-        '<div class="grid grid-2 mb"><section class="card"><h2>Connected accounts</h2>' + accountPill(fb) + accountPill(ig) +
-          '<p class="mt"><a class="btn btn-ghost btn-sm" href="#/accounts">Manage accounts</a></p></section>' +
-        '<section class="card"><h2>Quick actions</h2><div class="row">' +
-          '<a class="btn btn-primary" href="#/create">✦ Create content</a>' +
-          '<a class="btn btn-coral" href="#/assistant">✧ AI Assistant</a>' +
-          '<a class="btn btn-ghost" href="#/calendar">▦ Calendar</a>' +
-          '<a class="btn btn-ghost" href="#/approvals">✓ Approvals</a>' +
-          '<a class="btn btn-ghost" href="#/analytics">↗ Analytics</a>' +
-          '<button type="button" class="btn btn-gold" id="pauseBtn2">' + (paused ? "Resume" : "Pause") + "</button>" +
-        '</div><p class="small muted mt">Total published (all time): ' +
-          (fmtNum(counts.totalPublished) === null ? "unavailable" : esc(fmtNum(counts.totalPublished))) + "</p></section></div>" +
-        '<div class="grid grid-2"><section><h2>Upcoming</h2><div class="list">' +
-          (upcoming.length ? upcoming.map(function (i) { return contentCard(i, { actions: false }); }).join("")
-            : emptyState("▦", "Nothing scheduled", "Scheduled posts will appear here.", '<p class="mt"><a class="btn btn-primary btn-sm" href="#/create">Create content</a></p>')) +
-        '</div></section><section><h2>Recent activity</h2><div class="list">' +
-          (recent.length ? recent.map(function (r) {
-              if (r && (r.caption !== undefined || r.status !== undefined)) return contentCard(r, { actions: false });
-              return '<article class="card"><p>' + esc(r.message || r.title || r.type || "Activity") + '</p><p class="small muted">' + esc(fmtDate(r.createdAt || r.at)) + "</p></article>";
-            }).join("")
-            : emptyState("◐", "No activity yet", "Publishing and approval activity will appear here once Autopilot starts working.")) +
-        "</div></section></div>";
-      function togglePause() {
-        return async function () {
-          var btn = this; busy(btn, true);
+        '<p class="hero-meta">' +
+          (d.aiConfigured ? "AI provider configured" : "AI provider not configured") +
+          (typeof d.unreadNotifications === "number" && d.unreadNotifications > 0
+            ? ' · <a href="#/notifications">' + esc(fmtNum(d.unreadNotifications)) + " unread notification" + (d.unreadNotifications === 1 ? "" : "s") + "</a>" : "") +
+        "</p></section>" +
+        '<section class="card approvals-card' + (pending > 0 ? " approvals-hot" : "") + '">' +
+          sectionHead("check", "Pending approvals", "#/approvals", "Review") +
+          '<p class="stat-num">' + num(pending) + "</p>" +
+          (pending > 0
+            ? '<p class="small muted">Waiting for your decision — nothing here publishes without you.</p>' +
+              (pendingPreview.length
+                ? '<ul class="preview-list">' + pendingPreview.map(function (i) {
+                    return "<li>" + esc(i.title || i.topic || "Untitled post") +
+                      ' <span class="muted small">· ' + esc(platformLabel(i.platforms)) + "</span></li>";
+                  }).join("") + "</ul>"
+                : "") +
+              '<p class="mt"><a class="btn btn-primary" href="#/approvals">' + icon("check") + " Review approvals</a></p>"
+            : '<p class="small muted">All clear. Promotions, pricing and sensitive posts will appear here for your approval.</p>') +
+        "</section></div>" +
+        (failed > 0
+          ? '<div class="alert alert-error mb">' + icon("alert") + " <strong>" + esc(fmtNum(failed)) +
+            " failed publication" + (failed === 1 ? "" : "s") + '.</strong> <a href="#/content">Open Content to inspect and retry.</a></div>'
+          : "") +
+        '<section class="card quick-actions mb"><h2 class="section-title">' + icon("sparkles") + ' Quick actions</h2><div class="row">' +
+          '<a class="btn btn-primary" href="#/create">' + icon("sparkles") + ' Create content</a>' +
+          '<a class="btn btn-coral" href="#/assistant">' + icon("assistant") + ' AI Assistant</a>' +
+          '<a class="btn btn-ghost" href="#/calendar">' + icon("calendar") + ' Calendar</a>' +
+          '<a class="btn btn-ghost" href="#/approvals">' + icon("check") + ' Approvals</a>' +
+          '<a class="btn btn-ghost" href="#/analytics">' + icon("chart") + ' Analytics</a>' +
+        "</div></section>" +
+        '<div class="grid grid-2 mb">' +
+        '<section>' + sectionHead("calendar", "Scheduled posts (" + num(scheduled) + ")", "#/calendar") +
+          '<div class="list">' +
+          (upcoming.length ? upcoming.slice(0, 5).map(function (i) { return contentCard(i, { actions: false }); }).join("")
+            : emptyState("calendar", "Nothing scheduled", "Scheduled and approved posts will appear here.", '<p class="mt"><a class="btn btn-primary btn-sm" href="#/create">Create content</a></p>')) +
+          "</div></section>" +
+        '<section>' + sectionHead("content", "Published posts (" + num(published) + " total)", "#/content") +
+          '<div class="list">' +
+          (recentPublished.length ? recentPublished.slice(0, 3).map(function (i) { return contentCard(i, { actions: false }); }).join("")
+            : emptyState("content", "Nothing published yet", "Published posts will appear here once Autopilot or you publish the first one.")) +
+          "</div></section></div>" +
+        '<div class="grid grid-3 dash-bottom">' +
+        '<section class="card">' + sectionHead("accounts", "Connected accounts", "#/accounts", "Manage") +
+          accountPill(fb) + accountPill(ig) + "</section>" +
+        '<section class="card">' + sectionHead("chart", "Engagement", "#/analytics", "Analytics") + engHtml + "</section>" +
+        '<section class="card">' + sectionHead("bell", "Recent activity", "#/notifications", "Notifications") +
+          (activity.length
+            ? '<ul class="activity-list">' + activity.map(function (a) {
+                return "<li><strong>" + esc(a.label) + "</strong> · " +
+                  esc(a.item.title || a.item.topic || "Untitled post") +
+                  '<br><span class="small muted">' + esc(platformLabel(a.item.platforms)) + " · " + esc(fmtDate(a.at)) + "</span></li>";
+              }).join("") + "</ul>"
+            : '<p class="small muted">No publishing activity yet. Scheduled and published posts will show here.</p>') +
+        "</section></div>";
+      var pauseBtn = $("#pauseResumeBtn");
+      if (pauseBtn) {
+        pauseBtn.addEventListener("click", async function () {
+          busy(pauseBtn, true);
           try {
             await API.post(paused ? "/api/autopilot/resume" : "/api/autopilot/pause", {});
             toast(paused ? "Autopilot resumed." : "Autopilot paused.", "ok"); render();
-          } catch (e) { toast(errMsg(e), "error"); busy(btn, false); }
-        };
+          } catch (e) { toast(errMsg(e), "error"); busy(pauseBtn, false); }
+        });
       }
-      $("#pauseResumeBtn").addEventListener("click", togglePause());
-      $("#pauseBtn2").addEventListener("click", togglePause());
-    } catch (e) { appEl.innerHTML = pageHead("Home", "Dashboard", "") + errorState(e, "dashboard"); bindRetry(appEl); }
+    } catch (e) { pillForError(e); appEl.innerHTML = pageHead("Home", "Dashboard", "") + errorState(e, "dashboard"); bindRetry(appEl); }
+  }
+  function setAutopilotPill(stateName) {
+    var pill = document.getElementById("autopilotPill");
+    if (!pill) return;
+    var map = {
+      on: ["Autopilot: On", "pill pill-ok"],
+      paused: ["Autopilot: Paused", "pill pill-warn"],
+      off: ["Autopilot: Off", "pill pill-bad"],
+      "not-connected": ["Autopilot: Not connected", "pill pill-muted"],
+      error: ["Autopilot: Error", "pill pill-bad"]
+    };
+    var entry = map[stateName] || map.error;
+    pill.textContent = entry[0]; pill.className = entry[1];
   }
   function updateAutopilotPill(ap) {
-    var pill = document.getElementById("autopilotPill");
-    if (!pill || !ap) return;
-    if (ap.enabled === false) { pill.textContent = "Autopilot off"; pill.className = "pill pill-bad"; }
-    else if (ap.paused) { pill.textContent = "Autopilot paused"; pill.className = "pill pill-warn"; }
-    else { pill.textContent = "Autopilot active"; pill.className = "pill pill-ok"; }
+    if (!ap) { setAutopilotPill(API.isPlaceholder() ? "not-connected" : "error"); return; }
+    if (ap.enabled === false) setAutopilotPill("off");
+    else if (ap.paused) setAutopilotPill("paused");
+    else setAutopilotPill("on");
+  }
+  function pillForError(e) {
+    setAutopilotPill(API.isPlaceholder() || (e && e.status === 0) ? "not-connected" : "error");
   }
 
   /* ---------- create / edit content ---------- */
@@ -392,9 +638,12 @@
     var existing = null, categories = CATEGORIES.slice();
     try {
       if (state.settings && asArray(state.settings.categories).length) {
-        categories = asArray(state.settings.categories).map(function (c) { return c.name || c.id; }).filter(Boolean);
+        categories = asArray(state.settings.categories).filter(function (c) { return c && c.id; });
       }
-      if (editId) existing = await API.get("/api/content/" + encodeURIComponent(editId));
+      if (editId) {
+        var existingRes = await API.get("/api/content/" + encodeURIComponent(editId));
+        existing = (existingRes && existingRes.item) || existingRes;
+      }
     } catch (e) {
       if (editId) { appEl.innerHTML = pageHead("Create", "Edit content", "") + errorState(e, "create"); bindRetry(appEl); return; }
     }
@@ -406,22 +655,38 @@
       '<div id="createAlert"></div><section class="card">' +
       '<label for="topic">Topic</label><input id="topic" placeholder="e.g. How consistent characters make AI stories believable" value="' + esc(item.topic || "") + '">' +
       '<div class="grid grid-3"><div><label for="category">Category</label><select id="category">' +
-        categories.map(function (c) { return '<option' + (c === item.category ? " selected" : "") + ">" + esc(c) + "</option>"; }).join("") + "</select></div>" +
+        categories.map(function (c) {
+          var mode = String(c.mode || "").toUpperCase();
+          return '<option value="' + esc(c.id) + '"' + (c.id === item.category ? " selected" : "") + ">" +
+            esc(c.name || c.id) + (mode ? " (" + (mode === "AUTO" ? "auto" : "approval") + ")" : "") + "</option>";
+        }).join("") + "</select></div>" +
       '<div><label>Platforms</label><div class="check-row">' +
         '<label><input type="checkbox" id="platFb"' + checked(["facebook", "fb"]) + "> Facebook</label>" +
         '<label><input type="checkbox" id="platIg"' + checked(["instagram", "ig"]) + "> Instagram</label></div>" +
         '<p class="field-hint">Tick both to post to Facebook + Instagram.</p></div>' +
       '<div><label for="tone">Tone</label><select id="tone">' + TONES.map(function (t) { return "<option>" + esc(t) + "</option>"; }).join("") + "</select></div></div>" +
-      '<div class="row mt"><button type="button" class="btn btn-coral" id="generateBtn">✦ Generate with AI</button>' +
-      '<button type="button" class="btn btn-ghost" id="regenBtn" hidden>↻ Regenerate</button></div>' +
+      '<div class="row mt"><button type="button" class="btn btn-coral" id="generateBtn">' + icon("sparkles") + ' Generate with AI</button>' +
+      '<button type="button" class="btn btn-ghost" id="regenBtn" hidden>' + icon("refresh") + ' Regenerate</button></div>' +
       '<div id="repetition"></div>' +
       '<label for="title">Title</label><input id="title" placeholder="Post title" value="' + esc(item.title || "") + '">' +
       '<label for="caption">Caption</label><textarea id="caption" rows="7" placeholder="Write your caption, or generate one above and edit it here.">' + esc(item.caption || "") + "</textarea>" +
       '<label for="hashtags">Hashtags</label><input id="hashtags" placeholder="#AivoraTales #AICreator" value="' + esc(Array.isArray(item.hashtags) ? item.hashtags.join(" ") : (item.hashtags || "")) + '">' +
-      '<div class="grid grid-2"><div><label for="imageUrl">Image URL (public)</label><input id="imageUrl" type="url" placeholder="https://…" value="' + esc(item.imageUrl || "") + '">' +
-      '<p class="field-hint">Or register media first in the <a href="#/media">Media library</a> and paste its public URL.</p><div id="imgPreview"></div></div>' +
-      '<div><label for="videoUrl">Video URL (public, optional)</label><input id="videoUrl" type="url" placeholder="https://…" value="' + esc(item.videoUrl || "") + '"></div></div>' +
-      '<label for="scheduleAt">Schedule for (optional, ' + esc(state.timezone) + ')</label><input id="scheduleAt" type="datetime-local">' +
+      '<label for="mediaRequirement">Media for this post</label><select id="mediaRequirement">' +
+        [["none", "Text only / optional media"], ["image", "Image (Autopilot can generate it)"], ["video", "VIDEO REQUIRED — I will upload my video"]]
+          .map(function (o) { return '<option value="' + o[0] + '"' + ((item.mediaRequirement || "none") === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") +
+      '</select><p class="field-hint">Autopilot generates <strong>images only</strong> — never videos. ' +
+      'Choose VIDEO REQUIRED and you will be notified to upload your own video; the post cannot publish without it.</p>' +
+      '<div id="videoRequiredNote"></div>' +
+      '<div class="grid grid-2"><div><label for="imageUrl">Image URL (optional)</label><input id="imageUrl" type="url" placeholder="https://…" value="' + esc(item.imageUrl || "") + '">' +
+      '<p class="field-hint">Or generate a branded image below, or pick from the <a href="#/media">Media library</a>.</p><div id="imgPreview"></div>' +
+      '<label for="imagePrompt">Generate image with AI</label><input id="imagePrompt" placeholder="e.g. Beginner creator designing a consistent AI character">' +
+      '<p class="mt"><button type="button" class="btn btn-coral" id="genImageBtn">' + icon("sparkles") + ' Generate image</button></p>' +
+      '<div id="genImageAlert"></div></div>' +
+      '<div><label for="videoUrl">Video URL (optional)</label><input id="videoUrl" type="url" placeholder="https://…" value="' + esc(item.videoUrl || "") + '">' +
+      '<label for="videoFile">…or upload your video</label><input id="videoFile" type="file" accept="video/*">' +
+      '<p class="field-hint">Your video is stored in Supabase Storage and attached to this post. Save the post first if it is new.</p>' +
+      '<div id="videoPreview"></div></div></div>' +
+      '<label for="scheduleAt">Schedule for (optional, ' + esc(state.timezone) + ')</label><input id="scheduleAt" type="datetime-local" value="' + esc(localInputValue(item.scheduledAt)) + '">' +
       '<div class="row mt"><button type="button" class="btn btn-ghost" id="saveDraftBtn">Save draft</button>' +
       '<button type="button" class="btn btn-primary" id="submitBtn">Submit for approval</button>' +
       '<button type="button" class="btn btn-gold" id="scheduleBtn">Schedule</button>' +
@@ -434,14 +699,59 @@
       if ($("#platIg").checked) out.push("instagram");
       return out;
     }
+    var attachedMediaId = item.mediaId || null;
     function payload() {
       return {
         title: $("#title").value.trim(), topic: $("#topic").value.trim(),
         category: $("#category").value, platforms: selectedPlatforms(),
         caption: $("#caption").value, hashtags: $("#hashtags").value.trim(),
-        imageUrl: $("#imageUrl").value.trim(), videoUrl: $("#videoUrl").value.trim()
+        imageUrl: $("#imageUrl").value.trim(), videoUrl: $("#videoUrl").value.trim(),
+        mediaRequirement: $("#mediaRequirement").value, mediaId: attachedMediaId
       };
     }
+    function showVideoNote() {
+      var req = $("#mediaRequirement").value;
+      $("#videoRequiredNote").innerHTML = req === "video" && !$("#videoUrl").value.trim() && !attachedMediaId
+        ? '<div class="alert alert-warn"><strong>VIDEO REQUIRED.</strong> You will be notified to upload your video. This post cannot be approved or published until you supply it.</div>' : "";
+      var vid = safeUrl($("#videoUrl").value);
+      $("#videoPreview").innerHTML = vid ? '<video src="' + esc(vid) + '" controls preload="metadata" playsinline style="width:100%;max-height:240px;border-radius:14px;margin-top:.6rem"></video>' : "";
+    }
+    $("#mediaRequirement").addEventListener("change", showVideoNote);
+    $("#videoUrl").addEventListener("input", showVideoNote);
+    showVideoNote();
+    $("#genImageBtn").addEventListener("click", async function () {
+      var prompt = $("#imagePrompt").value.trim() || $("#topic").value.trim() || $("#title").value.trim();
+      if (!prompt) { toast("Describe the image first (or enter a topic).", "error"); $("#imagePrompt").focus(); return; }
+      var btn = this; busy(btn, true, "Generating image…");
+      $("#genImageAlert").innerHTML = "";
+      try {
+        var res = await API.post("/api/media/generate-image", { prompt: prompt, postId: editId || undefined });
+        var media = res.item || {};
+        attachedMediaId = media.id || attachedMediaId;
+        if (media.previewUrl || media.url) $("#imageUrl").value = media.previewUrl || media.url;
+        if ($("#mediaRequirement").value === "none") $("#mediaRequirement").value = "image";
+        showImagePreview(); showVideoNote();
+        toast(editId ? "Image generated, stored and attached to this post." : "Image generated and stored — it will attach when you save.", "ok");
+      } catch (e) {
+        $("#genImageAlert").innerHTML = '<div class="alert ' + (e.status === 503 ? "alert-warn" : "alert-error") + '">' +
+          esc(errMsg(e)) + (e.status === 503 ? ' See <a href="#/settings">Settings</a> and the Supabase setup guide.' : "") + "</div>";
+      } finally { busy(btn, false); }
+    });
+    $("#videoFile").addEventListener("change", async function () {
+      var file = this.files && this.files[0];
+      if (!file) return;
+      if (!editId) { toast("Save the post first, then edit it to upload your video — or upload from the Media library.", "error"); return; }
+      var form = new FormData(); form.append("file", file); form.append("postId", editId);
+      toast("Uploading your video…");
+      try {
+        var res = await API.upload("/api/media/upload", form);
+        attachedMediaId = (res.item && res.item.id) || attachedMediaId;
+        if (res.post && res.post.videoUrl) $("#videoUrl").value = res.post.videoUrl;
+        else if (res.item && (res.item.previewUrl || res.item.url)) $("#videoUrl").value = res.item.previewUrl || res.item.url;
+        showVideoNote();
+        toast("Video uploaded and attached. Preview it above before approval or scheduling.", "ok");
+      } catch (e) { toast(errMsg(e), "error"); }
+    });
     function showImagePreview() {
       var url = safeUrl($("#imageUrl").value);
       $("#imgPreview").innerHTML = url ? '<img src="' + esc(url) + '" alt="Image preview" style="width:100%;max-height:220px;object-fit:cover;border-radius:14px;margin-top:.6rem">' : "";
@@ -490,7 +800,7 @@
         var saved = editId
           ? await API.put("/api/content/" + encodeURIComponent(editId), payload())
           : await API.post("/api/content", payload());
-        return saved && saved.id ? saved : (saved && saved.content) || { id: editId };
+        return (saved && saved.item) || saved || { id: editId };
       } catch (e) { toast(errMsg(e), "error"); return null; }
       finally { busy(btn, false); }
     }
@@ -527,16 +837,16 @@
 
   /* ---------- content list + approvals ---------- */
   async function fetchContent() {
-    var res = await API.get("/api/content");
-    return asArray(res.content || res);
+    var res = await API.get("/api/content?limit=200");
+    return asArray(res.items || res.content || res);
   }
   async function viewContent() {
-    appEl.innerHTML = pageHead("Content", "All content", "", '<a class="btn btn-primary" href="#/create">✦ Create</a>') + loading("Loading content…");
+    appEl.innerHTML = pageHead("Content", "All content", "", '<a class="btn btn-primary" href="#/create">' + icon("sparkles") + ' Create</a>') + loading("Loading content…");
     try {
       var items = await fetchContent();
-      var filters = ["all", "draft", "pending_approval", "scheduled", "published", "failed", "cancelled"];
+      var filters = ["all", "draft", "pending_approval", "approved", "scheduled", "publishing", "published", "failed", "rejected", "cancelled"];
       appEl.innerHTML = pageHead("Content", "All content", items.length + " post(s) returned by the API.",
-        '<a class="btn btn-primary" href="#/create">✦ Create</a>') +
+        '<a class="btn btn-primary" href="#/create">' + icon("sparkles") + ' Create</a>') +
         '<div class="tabs" role="tablist">' + filters.map(function (f, i) {
           return '<button type="button" class="tab' + (i === 0 ? " active" : "") + '" data-filter="' + f + '">' +
             esc(f === "all" ? "All" : f.replace(/_/g, " ")) + "</button>";
@@ -547,7 +857,7 @@
         });
         var list = $("#contentList");
         list.innerHTML = shown.length ? shown.map(function (i) { return contentCard(i); }).join("")
-          : emptyState("☰", "Nothing here", filter === "all" ? "No content yet. Create your first post." : "No posts with this status.",
+          : emptyState("content", "Nothing here", filter === "all" ? "No content yet. Create your first post." : "No posts with this status.",
               '<p class="mt"><a class="btn btn-primary btn-sm" href="#/create">Create content</a></p>');
         var byId = {}; shown.forEach(function (i) { byId[i.id] = i; });
         bindContentActions(list, byId, viewContent);
@@ -565,16 +875,16 @@
     appEl.innerHTML = pageHead("Approvals", "Approval queue",
       "Promotions, pricing and sensitive content always wait here. Nothing in this queue publishes without you.") + loading("Loading approval queue…");
     try {
-      var items = (await fetchContent()).filter(function (i) {
-        return /pending|awaiting|approval/i.test(String(i.status || ""));
-      });
+      var approvalRes = await API.get("/api/content?status=PENDING_APPROVAL&limit=200");
+      var items = asArray(approvalRes.items || approvalRes.content || approvalRes);
       appEl.innerHTML = pageHead("Approvals", "Approval queue",
         "Promotions, pricing and sensitive content always wait here. Nothing in this queue publishes without you.") +
         (items.length
           ? '<p class="muted mb">' + items.length + " post(s) waiting for your decision.</p><div class=\"list\" id=\"approvalList\">" +
             items.map(function (i) { return contentCard(i, { approval: true }); }).join("") + "</div>"
-          : emptyState("✓", "Queue is clear", "No posts are waiting for approval right now.",
+          : emptyState("check", "Queue is clear", "No posts are waiting for approval right now.",
               '<p class="mt"><a class="btn btn-primary btn-sm" href="#/create">Create content</a></p>'));
+      state.pendingApprovals = items.length; updateApprovalsBadge();
       var byId = {}; items.forEach(function (i) { byId[i.id] = i; });
       bindContentActions(appEl, byId, viewApprovals);
     } catch (e) { appEl.innerHTML = pageHead("Approvals", "Approval queue", "") + errorState(e, "approvals"); bindRetry(appEl); }
@@ -613,7 +923,8 @@
       var time = d ? d.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" }) : "";
       return '<button type="button" class="cal-event" style="' + statusColour(i.status) + '" data-cal-id="' + esc(i.id) +
         '" title="' + esc((i.title || i.topic || "Post") + " · " + (i.status || "")) + '">' +
-        esc(time + " " + (i.title || i.topic || "Untitled")) + "</button>";
+        esc(time + " " + ((i.waitingForVideo || i.mediaStatus === "waiting_for_video") ? "VIDEO REQUIRED · " : "") +
+          (i.title || i.topic || "Untitled")) + "</button>";
     }
     var title = cursor.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
     if (mode === "day") title = cursor.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -631,6 +942,7 @@
           eventsOn(day).map(eventBtn).join("") + "</div>";
       }
       body += "</div>";
+      body = '<div class="cal-scroll">' + body + "</div>";
     } else if (mode === "week") {
       var monday = new Date(cursor); monday.setDate(cursor.getDate() - ((cursor.getDay() + 6) % 7));
       title = "Week of " + monday.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
@@ -642,18 +954,19 @@
           eventsOn(wd).map(eventBtn).join("") + "</div>";
       }
       body += "</div>";
+      body = '<div class="cal-scroll">' + body + "</div>";
     } else {
       var dayItems = eventsOn(cursor);
       body = dayItems.length ? '<div class="list">' + dayItems.map(function (i) { return contentCard(i); }).join("") + "</div>"
-        : emptyState("▦", "Nothing on this day", "No posts are scheduled, published or created on this date.",
+        : emptyState("calendar", "Nothing on this day", "No posts are scheduled, published or created on this date.",
             '<p class="mt"><a class="btn btn-primary btn-sm" href="#/create">Create content</a></p>');
     }
     appEl.innerHTML = pageHead("Calendar", "Content calendar",
       "Times shown in " + state.timezone + ". Tap a post to preview and act on it.",
-      '<a class="btn btn-primary" href="#/create">✦ Create</a>') +
-      '<div class="row-between mb"><div class="row"><button type="button" class="btn btn-ghost btn-sm" id="calPrev" aria-label="Previous">‹</button>' +
+      '<a class="btn btn-primary" href="#/create">' + icon("sparkles") + ' Create</a>') +
+      '<div class="row-between mb"><div class="row"><button type="button" class="btn btn-ghost btn-sm" id="calPrev" aria-label="Previous">' + icon("prev") + '</button>' +
       '<button type="button" class="btn btn-ghost btn-sm" id="calToday">Today</button>' +
-      '<button type="button" class="btn btn-ghost btn-sm" id="calNext" aria-label="Next">›</button>' +
+      '<button type="button" class="btn btn-ghost btn-sm" id="calNext" aria-label="Next">' + icon("next") + '</button>' +
       "<strong>" + esc(title) + '</strong></div><div class="tabs" style="margin:0">' +
       ["day", "week", "month"].map(function (m) {
         return '<button type="button" class="tab' + (mode === m ? " active" : "") + '" data-cal-mode="' + m + '">' +
@@ -663,7 +976,9 @@
       '<span><i style="background:rgba(21,158,170,.45)"></i>Scheduled / approved</span>' +
       '<span><i style="background:rgba(30,142,110,.4)"></i>Published</span>' +
       '<span><i style="background:rgba(229,139,115,.5)"></i>Draft</span>' +
-      '<span><i style="background:rgba(192,57,43,.35)"></i>Failed</span></div>';
+      '<span><i style="background:rgba(192,57,43,.35)"></i>Failed</span>' +
+      '<span><i style="background:rgba(73,54,74,.3)"></i>Cancelled / rejected</span></div>' +
+      (items.length ? "" : '<div class="alert alert-info">No content yet — create a post and schedule it to see it here.</div>');
     function shift(dir) {
       var d = new Date(state.calCursor);
       if (mode === "month") d.setMonth(d.getMonth() + dir);
@@ -685,43 +1000,157 @@
   /* ---------- media library ---------- */
   async function viewMedia() {
     appEl.innerHTML = pageHead("Media", "Media library",
-      "Register public image/video URLs for posts, or upload a file if storage is configured.") + loading("Loading media…");
-    var items = [], loadError = null;
-    try { var res = await API.get("/api/media"); items = asArray(res.media || res); }
-    catch (e) { loadError = e; }
+      "Autopilot generates images only. Videos are always uploaded by you.") + loading("Loading media…");
+    var items = [], loadError = null, storage = {};
+    try {
+      var res = await API.get("/api/media?limit=200");
+      items = asArray(res.items || res.media || res);
+      storage = res.storage || {};
+    } catch (e) { loadError = e; }
+    var filter = "all", query = "";
     appEl.innerHTML = pageHead("Media", "Media library",
-      "Register public image/video URLs for posts, or upload a file if storage is configured.") +
-      '<div id="mediaAlert"></div><div class="grid grid-2 mb">' +
-      '<section class="card"><h2>Register a public URL</h2><form id="mediaUrlForm">' +
+      "Generated and uploaded images, plus your videos — stored in Supabase Storage. Autopilot never generates videos.") +
+      '<div id="mediaAlert"></div>' +
+      (storage.configured === false
+        ? '<div class="alert alert-warn"><strong>Supabase Storage is not configured yet.</strong> ' +
+          "Uploads and AI image generation will say so honestly until SUPABASE_URL and the " +
+          "SUPABASE_SERVICE_ROLE_KEY Worker secret are set (see the Supabase setup guide). " +
+          "Registering a public URL still works.</div>" : "") +
+      '<div class="grid grid-2 mb">' +
+      '<section class="card"><h2>' + icon("upload") + ' Upload media</h2><form id="mediaUploadForm">' +
+      '<label for="mediaFile">Image or your video file</label><input id="mediaFile" type="file" accept="image/*,video/*" required>' +
+      '<p class="field-hint">From your phone or computer. Stored privately in Supabase; previews and Meta publishing use signed URLs.</p>' +
+      '<p class="mt"><button type="submit" class="btn btn-coral" id="mediaUploadBtn">Upload</button></p></form></section>' +
+      '<section class="card"><h2>' + icon("sparkles") + ' Generate image</h2><form id="mediaGenForm">' +
+      '<label for="genPrompt">Image brief</label><input id="genPrompt" placeholder="e.g. Educational graphic: 3 steps to a consistent AI character">' +
+      '<p class="field-hint">Branded AIVORA colours are applied automatically. Images only — never video.</p>' +
+      '<p class="mt"><button type="submit" class="btn btn-primary" id="mediaGenBtn">Generate image</button></p></form></section></div>' +
+      '<section class="card mb"><h2>Register a public URL</h2><form id="mediaUrlForm">' +
       '<label for="mediaUrl">Public URL</label><input id="mediaUrl" type="url" required placeholder="https://…/image.jpg">' +
       '<div class="grid grid-2"><div><label for="mediaType">Type</label><select id="mediaType"><option value="image">Image</option><option value="video">Video</option></select></div>' +
       '<div><label for="mediaName">Name (optional)</label><input id="mediaName" placeholder="e.g. Mama Bisi cover"></div></div>' +
-      '<p class="mt"><button type="submit" class="btn btn-primary" id="mediaAddBtn">Add to library</button></p></form></section>' +
-      '<section class="card"><h2>Upload a file</h2><form id="mediaUploadForm">' +
-      '<label for="mediaFile">Image or video file</label><input id="mediaFile" type="file" accept="image/*,video/*" required>' +
-      '<p class="field-hint">Uploads need Cloudflare R2 storage configured on the Worker. If it is not, the API will say so and you can use a public URL instead.</p>' +
-      '<p class="mt"><button type="submit" class="btn btn-coral" id="mediaUploadBtn">Upload</button></p></form></section></div>' +
-      (loadError ? errorState(loadError, "media")
-        : items.length ? '<div class="media-grid">' + items.map(function (m) {
-            var url = safeUrl(m.url);
-            var isVideo = /video/i.test(m.type || "") || /\.(mp4|mov|webm)(\?|$)/i.test(url);
-            return '<article class="card media-card">' +
-              (url && isVideo ? '<video src="' + esc(url) + '" controls preload="metadata"></video>'
-                : url ? '<img src="' + esc(url) + '" alt="' + esc(m.name || "Media") + '" loading="lazy">'
-                : '<div class="thumb-placeholder" style="height:150px;display:grid;place-items:center">▣</div>') +
-              '<p class="item-title mt">' + esc(m.name || "Untitled media") + '</p><p class="small muted">' +
-              esc(m.type || (isVideo ? "video" : "image")) + (m.createdAt ? " · " + esc(fmtDate(m.createdAt)) : "") + "</p>" +
-              (url ? '<p class="small" style="overflow-wrap:anywhere"><a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(url) + "</a></p>" : "") +
-              '<div class="row mt">' + (url ? '<button type="button" class="btn btn-ghost btn-sm" data-copy="' + esc(url) + '">Copy URL</button>' : "") +
-              '<button type="button" class="btn btn-danger btn-sm" data-media-delete="' + esc(m.id) + '">Delete</button></div></article>';
-          }).join("") + "</div>"
-        : emptyState("▣", "No media yet", "Add a public image or video URL above to reuse it in posts."));
+      '<p class="mt"><button type="submit" class="btn btn-ghost" id="mediaAddBtn">Add to library</button></p></form></section>' +
+      '<div class="row-between mb"><div class="tabs" style="margin:0" role="tablist">' +
+      [["all", "All"], ["generated", "Generated images"], ["uploaded-images", "Uploaded images"], ["videos", "Videos"]]
+        .map(function (f, i) {
+          return '<button type="button" class="tab' + (i === 0 ? " active" : "") + '" data-media-filter="' + f[0] + '">' + f[1] + "</button>";
+        }).join("") + "</div>" +
+      '<label class="search-box">' + icon("search") +
+      '<input id="mediaSearch" type="search" placeholder="Search filename or prompt" aria-label="Search media"></label></div>' +
+      '<div id="mediaGrid"></div>';
     bindRetry(appEl);
+
+    function matches(m) {
+      var isVideo = m.mediaType === "video";
+      if (filter === "generated" && !(m.source === "generated" && !isVideo)) return false;
+      if (filter === "uploaded-images" && !(m.source === "upload" && !isVideo)) return false;
+      if (filter === "videos" && !isVideo) return false;
+      if (query) {
+        var hay = ((m.filename || "") + " " + (m.generationPrompt || "")).toLowerCase();
+        if (hay.indexOf(query) === -1) return false;
+      }
+      return true;
+    }
+    function mediaCard(m) {
+      var url = safeUrl(m.previewUrl || m.url);
+      var isVideo = m.mediaType === "video";
+      var sourceLabel = m.source === "generated" ? "Generated image"
+        : m.source === "upload" ? (isVideo ? "Your uploaded video" : "Uploaded image") : "Public URL";
+      var usage = asArray(m.usedBy);
+      return '<article class="card media-card">' +
+        (url && isVideo ? '<video src="' + esc(url) + '" controls preload="metadata" playsinline></video>'
+          : url ? '<img src="' + esc(url) + '" alt="' + esc(m.filename || "Media") + '" loading="lazy">'
+          : '<div class="thumb-placeholder" style="height:150px;display:grid;place-items:center">' + icon(isVideo ? "video" : "media") + "</div>") +
+        '<p class="item-title mt">' + esc(m.filename || "Untitled media") + "</p>" +
+        '<p class="small"><span class="pill ' + (m.source === "generated" ? "pill-teal" : "pill-muted") + '">' + esc(sourceLabel) + "</span> " +
+        (m.uploadStatus === "failed" ? '<span class="pill pill-bad">Upload failed — replace to retry</span>' : "") +
+        (m.generationStatus === "failed" ? '<span class="pill pill-bad">Generation failed</span>' : "") + "</p>" +
+        '<p class="small muted">' + esc(m.mediaType || "") +
+          (m.sizeBytes ? " · " + esc(Math.max(1, Math.round(m.sizeBytes / 1024)).toLocaleString()) + " KB" : "") +
+          (m.createdAt ? " · " + esc(fmtDate(m.createdAt)) : "") + "</p>" +
+        (m.generationPrompt ? '<p class="small muted clamp">' + esc(m.generationPrompt) + "</p>" : "") +
+        (m.error ? '<div class="alert alert-error">' + esc(m.error) + "</div>" : "") +
+        '<p class="small">' + (usage.length
+          ? "Used by: " + usage.map(function (u) {
+              return '<a href="#/create?id=' + encodeURIComponent(u.id) + '">' + esc(u.title) + "</a> (" + esc(String(u.status || "").replace(/_/g, " ")) + ")";
+            }).join(", ")
+          : '<span class="muted">Not attached to a post yet.</span>') + "</p>" +
+        '<div class="row mt">' +
+        '<button type="button" class="btn btn-ghost btn-sm" data-media-preview="' + esc(m.id) + '">' + icon("eye") + " Preview</button>" +
+        '<label class="btn btn-ghost btn-sm">' + icon("refresh") + " Replace" +
+        '<input type="file" accept="image/*,video/*" hidden data-media-replace="' + esc(m.id) + '"></label>' +
+        '<button type="button" class="btn btn-danger btn-sm" data-media-delete="' + esc(m.id) + '">' + icon("trash") + " Delete</button></div></article>";
+    }
+    function draw() {
+      var grid = $("#mediaGrid");
+      if (loadError) { grid.innerHTML = errorState(loadError, "media"); bindRetry(grid); return; }
+      var shown = items.filter(matches);
+      grid.innerHTML = shown.length
+        ? '<div class="media-grid">' + shown.map(mediaCard).join("") + "</div>"
+        : emptyState("media", items.length ? "Nothing matches" : "No media yet",
+            items.length ? "Try another filter or search." :
+              "Generate a branded image, upload your own image or video, or register a public URL.");
+      bindCards(grid);
+    }
+    function bindCards(root) {
+      var byId = {}; items.forEach(function (m) { byId[m.id] = m; });
+      $all("[data-media-preview]", root).forEach(function (b) {
+        b.addEventListener("click", async function () {
+          var m = byId[b.getAttribute("data-media-preview")];
+          var url = safeUrl(m.previewUrl || m.url);
+          try {
+            var r = await API.get("/api/media/" + encodeURIComponent(m.id) + "/url");
+            if (r.url) url = r.url;
+          } catch (e) { /* fall back to list preview */ }
+          openModal('<div class="row-between"><h2>' + esc(m.filename || "Media preview") + "</h2></div>" +
+            (url && m.mediaType === "video"
+              ? '<video class="preview" src="' + esc(url) + '" controls preload="metadata" playsinline></video>'
+              : url ? '<img class="preview" src="' + esc(url) + '" alt="' + esc(m.filename || "Media") + '">'
+              : '<div class="alert alert-warn">No preview available — the upload may have failed. Use Replace to retry.</div>') +
+            '<p class="small muted mt">' + esc(m.source || "") + " · " + esc(m.mediaType || "") +
+            (m.storagePath ? " · " + esc(m.storagePath) : "") + "</p>" +
+            '<div class="row mt"><button type="button" class="btn btn-ghost btn-sm" data-close-btn>Close</button></div>');
+          $all("[data-close-btn]", document.getElementById("modalRoot")).forEach(function (x) {
+            x.addEventListener("click", closeModal);
+          });
+        });
+      });
+      $all("[data-media-replace]", root).forEach(function (input) {
+        input.addEventListener("change", async function () {
+          var file = input.files && input.files[0];
+          if (!file) return;
+          var form = new FormData(); form.append("file", file);
+          toast("Replacing media…");
+          try {
+            await API.upload("/api/media/" + encodeURIComponent(input.getAttribute("data-media-replace")) + "/replace", form);
+            toast("Media replaced. Posts using it now point to the new file.", "ok"); viewMedia();
+          } catch (e) { toast(errMsg(e), "error"); }
+        });
+      });
+      $all("[data-media-delete]", root).forEach(function (b) {
+        b.addEventListener("click", async function () {
+          var m = byId[b.getAttribute("data-media-delete")];
+          var used = asArray(m.usedBy).length;
+          if (!confirmAction("Delete this media item?" + (used ? " It is attached to " + used + " post(s), which will lose this media (a VIDEO REQUIRED post will wait for a new upload)." : ""))) return;
+          try {
+            await API.del("/api/media/" + encodeURIComponent(m.id));
+            toast("Deleted.", "ok"); viewMedia();
+          } catch (e) { toast(errMsg(e), "error"); }
+        });
+      });
+    }
+    $all("[data-media-filter]").forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        $all("[data-media-filter]").forEach(function (t) { t.classList.remove("active"); });
+        tab.classList.add("active"); filter = tab.getAttribute("data-media-filter"); draw();
+      });
+    });
+    $("#mediaSearch").addEventListener("input", function () { query = this.value.trim().toLowerCase(); draw(); });
     $("#mediaUrlForm").addEventListener("submit", async function (e) {
       e.preventDefault();
       var btn = $("#mediaAddBtn"); busy(btn, true, "Adding…");
       try {
-        await API.post("/api/media", { url: $("#mediaUrl").value.trim(), type: $("#mediaType").value, name: $("#mediaName").value.trim() });
+        await API.post("/api/media", { url: $("#mediaUrl").value.trim(), mediaType: $("#mediaType").value, filename: $("#mediaName").value.trim() });
         toast("Media added.", "ok"); viewMedia();
       } catch (err) { toast(errMsg(err), "error"); busy(btn, false); }
     });
@@ -733,37 +1162,37 @@
       var form = new FormData(); form.append("file", file);
       try {
         await API.upload("/api/media/upload", form);
-        toast("Upload complete.", "ok"); viewMedia();
+        toast("Upload complete — stored in Supabase.", "ok"); viewMedia();
       } catch (err) {
-        if (err.status === 501) {
-          $("#mediaAlert").innerHTML = '<div class="alert alert-warn"><strong>Upload storage is not configured.</strong> ' +
-            esc(errMsg(err)) + " Register a public URL instead — that works without R2.</div>";
-        } else { $("#mediaAlert").innerHTML = '<div class="alert alert-error">' + esc(errMsg(err)) + "</div>"; }
+        $("#mediaAlert").innerHTML = '<div class="alert ' + (err.status === 503 ? "alert-warn" : "alert-error") + '">' +
+          esc(errMsg(err)) + "</div>";
         busy(btn, false);
       }
     });
-    $all("[data-copy]").forEach(function (b) {
-      b.addEventListener("click", function () {
-        var url = b.getAttribute("data-copy");
-        if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () { toast("URL copied.", "ok"); });
-        else toast(url);
-      });
+    $("#mediaGenForm").addEventListener("submit", async function (e) {
+      e.preventDefault();
+      var prompt = $("#genPrompt").value.trim();
+      if (!prompt) { toast("Describe the image first.", "error"); $("#genPrompt").focus(); return; }
+      var btn = $("#mediaGenBtn"); busy(btn, true, "Generating image…");
+      try {
+        await API.post("/api/media/generate-image", { prompt: prompt });
+        toast("Image generated and stored in Supabase.", "ok"); viewMedia();
+      } catch (err) {
+        $("#mediaAlert").innerHTML = '<div class="alert ' + (err.status === 503 ? "alert-warn" : "alert-error") + '">' +
+          esc(errMsg(err)) + "</div>";
+        busy(btn, false);
+      }
     });
-    $all("[data-media-delete]").forEach(function (b) {
-      b.addEventListener("click", async function () {
-        if (!confirmAction("Delete this media item from the library?")) return;
-        try { await API.del("/api/media/" + encodeURIComponent(b.getAttribute("data-media-delete"))); toast("Deleted.", "ok"); viewMedia(); }
-        catch (err) { toast(errMsg(err), "error"); }
-      });
-    });
+    draw();
   }
 
   /* ---------- AI assistant ---------- */
+  /* Examples match intents the Worker actually supports. */
   var ASSISTANT_EXAMPLES = [
-    "Draft 5 educational post ideas for this week about AI character consistency",
-    "Summarise what is scheduled and what still needs my approval",
-    "Suggest a posting plan for the next 7 days for Facebook and Instagram",
-    "Write a warm caption announcing a new Aivora Tales episode (hold for my approval)"
+    "Prepare 5 posts about AI character consistency",
+    "Show me all posts waiting for approval",
+    "Prepare a performance report",
+    "Prepare a promotional campaign for AIVORA AI Creator Academy"
   ];
   async function viewAssistant() {
     appEl.innerHTML = pageHead("Assistant", "AI Assistant",
@@ -772,7 +1201,7 @@
       '<textarea id="instruction" rows="3" placeholder="e.g. Draft three educational posts about AI filmmaking for this week"></textarea>' +
       '<div class="row mt">' + ASSISTANT_EXAMPLES.map(function (x) {
         return '<button type="button" class="chip" data-example="' + esc(x) + '">' + esc(x) + "</button>";
-      }).join("") + '</div><p class="mt"><button type="button" class="btn btn-coral" id="taskBtn">✧ Run task</button></p>' +
+      }).join("") + '</div><p class="mt"><button type="button" class="btn btn-coral" id="taskBtn">' + icon("assistant") + ' Run task</button></p>' +
       '<div id="taskAlert"></div></section><h2>Task history</h2><div id="taskList">' + loading("Loading tasks…") + "</div>";
     $all("[data-example]").forEach(function (b) {
       b.addEventListener("click", function () { $("#instruction").value = b.getAttribute("data-example"); $("#instruction").focus(); });
@@ -782,11 +1211,12 @@
       if (!instruction) { toast("Write an instruction first.", "error"); return; }
       var btn = this; busy(btn, true, "Creating task…"); $("#taskAlert").innerHTML = "";
       try {
-        var task = await API.post("/api/assistant/tasks", { instruction: instruction });
+        var taskRes = await API.post("/api/assistant/tasks", { instruction: instruction });
+        var task = (taskRes && taskRes.task) || taskRes;
         toast("Task created.", "ok");
         $("#instruction").value = "";
         await loadTasks();
-        if (task && task.id) showTask(task.id);
+        if (task && task.id) showTask(task);
       } catch (e) {
         $("#taskAlert").innerHTML = e.error === "ai_not_configured" || e.status === 503
           ? '<div class="alert alert-warn"><strong>AI is not configured yet.</strong> ' + esc(errMsg(e)) + ' <a href="#/settings">Configure it in Settings</a>.</div>'
@@ -796,7 +1226,8 @@
     async function loadTasks() {
       try {
         var res = await API.get("/api/assistant/tasks");
-        var tasks = asArray(res.tasks || res);
+        var tasks = asArray(res.items || res.tasks || res);
+        var tasksById = {}; tasks.forEach(function (t) { tasksById[t.id] = t; });
         $("#taskList").innerHTML = tasks.length ? '<div class="list">' + tasks.map(function (t) {
           return '<article class="card"><div class="row-between"><span class="item-title">' + esc(t.instruction || "Task") + "</span>" +
             statusBadge(t.status || "pending") + '</div><p class="small muted">' + esc(fmtDate(t.createdAt)) + "</p>" +
@@ -804,29 +1235,27 @@
             (t.error ? '<div class="alert alert-error">' + esc(t.error) + "</div>" : "") +
             '<p class="mt"><button type="button" class="btn btn-ghost btn-sm" data-task="' + esc(t.id) + '">View result</button></p></article>';
         }).join("") + "</div>"
-          : emptyState("✧", "No tasks yet", "Run your first instruction above and its result will be kept here.");
+          : emptyState("assistant", "No tasks yet", "Run your first instruction above and its result will be kept here.");
         $all("[data-task]").forEach(function (b) {
-          b.addEventListener("click", function () { showTask(b.getAttribute("data-task")); });
+          b.addEventListener("click", function () { showTask(tasksById[b.getAttribute("data-task")]); });
         });
       } catch (e) { $("#taskList").innerHTML = errorState(e, "assistant"); bindRetry($("#taskList")); }
     }
-    async function showTask(id) {
-      openModal('<h2>Assistant task</h2>' + loading("Loading task…"));
-      try {
-        var t = await API.get("/api/assistant/tasks/" + encodeURIComponent(id));
-        var task = t.task || t;
-        var result = task.result;
-        openModal('<div class="row-between"><h2>Assistant task</h2>' + statusBadge(task.status || "pending") + "</div>" +
-          '<p><strong>Instruction:</strong> ' + esc(task.instruction || "") + '</p><p class="small muted">' + esc(fmtDate(task.createdAt)) + "</p>" +
-          (task.error ? '<div class="alert alert-error">' + esc(task.error) + "</div>" : "") +
-          (result ? '<h3 class="mt">Result</h3><pre class="result">' + esc(typeof result === "string" ? result : JSON.stringify(result, null, 2)) + "</pre>"
-            : '<p class="muted mt">No result yet — the task may still be running. Check back in a moment.</p>') +
-          '<div class="row mt"><button type="button" class="btn btn-ghost" data-close-btn>Close</button></div>');
-        $("[data-close-btn]").addEventListener("click", closeModal);
-      } catch (e) {
-        openModal("<h2>Assistant task</h2>" + errorState(e) + '<p><button type="button" class="btn btn-ghost" data-close-btn>Close</button></p>');
-        $("[data-close-btn]").addEventListener("click", closeModal);
-      }
+    function showTask(task) {
+      /* No GET /api/assistant/tasks/:id route exists; the list/POST payload
+         already carries instruction, status and resultText. */
+      if (!task) { toast("Task details are unavailable — reload the history.", "error"); return; }
+      var result = task.resultText || task.result;
+      var created = task.data && asArray(task.data.items);
+      openModal('<div class="row-between"><h2>Assistant task</h2>' + statusBadge(task.status || "pending") + "</div>" +
+        '<p><strong>Instruction:</strong> ' + esc(task.instruction || "") + '</p><p class="small muted">' + esc(fmtDate(task.createdAt)) + "</p>" +
+        (result ? '<h3 class="mt">Result</h3><pre class="result">' + esc(typeof result === "string" ? result : JSON.stringify(result, null, 2)) + "</pre>"
+          : '<p class="muted mt">No result yet — the task may still be running. Check back in a moment.</p>') +
+        (created && created.length ? '<p class="mt"><a class="btn btn-primary btn-sm" href="#/content" data-close-btn>Review created drafts</a></p>' : "") +
+        '<div class="row mt"><button type="button" class="btn btn-ghost" data-close-btn>Close</button></div>');
+      $all("[data-close-btn]", document.getElementById("modalRoot")).forEach(function (b) {
+        b.addEventListener("click", closeModal);
+      });
     }
     loadTasks();
   }
@@ -837,54 +1266,73 @@
       "Only real numbers returned by Meta through your Worker are shown. Anything Meta does not provide is labelled unavailable — never estimated.") +
       loading("Loading analytics…");
     try {
-      var d = await API.get("/api/analytics/summary?days=" + state.analyticsDays);
-      var metrics = d.metrics || {};
-      var unavailable = asArray(d.unavailable).map(function (u) { return String(u).toLowerCase(); });
-      var labels = [["reach", "Reach"], ["impressions", "Impressions"], ["engagement", "Engagement"],
-        ["likes", "Likes"], ["comments", "Comments"], ["shares", "Shares"], ["followers", "Followers"]];
-      var cards = labels.map(function (pair) {
-        var key = pair[0], n = fmtNum(metrics[key]);
-        var isUnavailable = n === null || unavailable.indexOf(key) !== -1;
-        return '<section class="card' + (isUnavailable ? " metric-unavailable" : "") + '"><p class="stat-label">' + esc(pair[1]) + "</p>" +
-          (isUnavailable
-            ? '<p class="stat-num">—</p><p class="small"><span class="pill pill-warn">Unavailable</span></p>' +
-              '<p class="field-hint">Not provided for this account/period.</p>'
-            : '<p class="stat-num">' + esc(n) + "</p>") + "</section>";
-      }).join("");
-      function postList(title, posts, emptyText) {
-        return "<section><h2>" + esc(title) + '</h2><div class="list">' +
-          (posts.length ? posts.map(function (p) {
-            if (p && (p.caption !== undefined || p.status !== undefined) && !p.metrics) return contentCard(p, { actions: false });
-            var m = p.metrics || p;
-            var bits = ["reach", "likes", "comments", "shares", "engagement"].filter(function (k) { return fmtNum(m[k]) !== null; })
-              .map(function (k) { return k + " " + fmtNum(m[k]); }).join(" · ");
-            return '<article class="card"><p class="item-title">' + esc(p.title || p.topic || p.caption || "Post") + "</p>" +
-              '<p class="small muted">' + esc(platformLabel(p.platforms || p.platform)) +
-              (p.publishedAt ? " · " + esc(fmtDate(p.publishedAt)) : "") + "</p>" +
-              (bits ? '<p class="small">' + esc(bits) + "</p>" : '<p class="small muted">Metrics unavailable for this post.</p>') + "</article>";
-          }).join("") : emptyState("↗", "Nothing to show yet", emptyText)) + "</div></section>";
+      var d = await API.get("/api/analytics/summary?days=" + state.analyticsDays + "&live=0");
+      /* Worker shape: { days, platforms:{facebook:{totals,series},instagram:{...}},
+         unavailable:["facebook.reach",...], live, content:{published,scheduled,
+         pendingApproval,failed}, generatedAt }. No d.metrics/bestPosts exist. */
+      var platforms = d.platforms || {};
+      var unavailable = asArray(d.unavailable).map(String);
+      var labels = [["followers", "Followers"], ["reach", "Reach"], ["impressions", "Impressions"],
+        ["engagement", "Engagement"], ["likes", "Likes"], ["comments", "Comments"],
+        ["shares", "Shares"], ["views", "Views"]];
+      function platformCard(key, title) {
+        var totals = (platforms[key] && platforms[key].totals) || {};
+        var anyData = labels.some(function (pair) { return fmtNum(totals[pair[0]]) !== null; });
+        return '<section class="card"><div class="row-between"><h2>' + esc(title) + "</h2>" +
+          (anyData ? '<span class="pill pill-ok">Data available</span>' : '<span class="pill pill-warn">No data yet</span>') + "</div>" +
+          (anyData ? '<div class="mini-stats">' + labels.map(function (pair) {
+            var n = fmtNum(totals[pair[0]]);
+            return '<div><p class="stat-label">' + esc(pair[1]) + '</p><p class="stat-num-sm">' +
+              (n === null ? "—" : esc(n)) + "</p>" +
+              (n === null ? '<p class="field-hint">Unavailable</p>' : "") + "</div>";
+          }).join("") + "</div>"
+          : '<p class="muted">No analytics snapshots for ' + esc(title) + " in this period. Connect the account " +
+            "in Accounts, then sync — numbers are never estimated.</p>" +
+            '<p class="mt"><a class="btn btn-ghost btn-sm" href="#/accounts">Manage accounts</a></p>') +
+          "</section>";
       }
-      var recommendations = asArray(d.recommendations);
+      var content = d.content || {};
+      function contentStat(label, value, href) {
+        var n = fmtNum(value);
+        return '<a class="card" href="' + href + '" style="color:inherit"><p class="stat-label">' + esc(label) +
+          '</p><p class="stat-num">' + (n === null ? "—" : esc(n)) + "</p></a>";
+      }
       appEl.innerHTML = pageHead("Analytics", "Analytics",
-        "Only real numbers returned by Meta through your Worker are shown. Anything Meta does not provide is labelled unavailable — never estimated.") +
-        '<div class="tabs">' + [7, 30, 90].map(function (days) {
+        "Stored Meta snapshots for the last " + state.analyticsDays + " days. Anything Meta does not provide is labelled unavailable — never estimated.") +
+        '<div class="tabs" role="tablist">' + [7, 30, 90].map(function (days) {
           return '<button type="button" class="tab' + (state.analyticsDays === days ? " active" : "") + '" data-days="' + days + '">Last ' + days + " days</button>";
         }).join("") + "</div>" +
-        '<div class="grid grid-4 mb">' + cards + "</div>" +
+        '<div class="grid grid-2 mb">' + platformCard("facebook", "Facebook") + platformCard("instagram", "Instagram") + "</div>" +
+        "<h2>Content</h2>" +
+        '<div class="grid grid-4 mb">' +
+          contentStat("Published", content.published, "#/content") +
+          contentStat("Scheduled", content.scheduled, "#/calendar") +
+          contentStat("Pending approval", content.pendingApproval, "#/approvals") +
+          contentStat("Failed", content.failed, "#/content") +
+        "</div>" +
+        '<section class="card"><h2>Sync from Meta</h2>' +
+        '<p class="muted small">Pull the latest available insights from your connected accounts into stored snapshots. ' +
+        "Metrics Meta does not grant stay unavailable.</p>" +
+        '<p class="mt"><button type="button" class="btn btn-primary" id="analyticsSyncBtn">' + icon("refresh") + ' Sync now</button></p>' +
+        '<div id="analyticsSyncAlert"></div></section>' +
         (unavailable.length ? '<div class="alert alert-info">Unavailable from Meta for this period: ' +
           esc(unavailable.join(", ")) + ". These are shown as unavailable rather than guessed.</div>" : "") +
-        '<div class="grid grid-2 mb">' +
-          postList("Best posts", asArray(d.bestPosts), "Once posts are published and Meta returns insights, your best performers will appear here.") +
-          postList("Recent posts", asArray(d.recentPosts), "Recently published posts will appear here.") +
-        "</div>" +
-        '<section class="card"><h2>AI recommendations</h2>' +
-          (recommendations.length ? "<ul>" + recommendations.map(function (r) {
-            return "<li>" + esc(typeof r === "string" ? r : (r.text || r.title || r.recommendation || JSON.stringify(r))) + "</li>";
-          }).join("") + "</ul>"
-          : '<p class="muted">No recommendations returned yet. They appear here when the Worker generates them from your real analytics.</p>') +
-        "</section>";
+        (d.generatedAt ? '<p class="small muted">Generated ' + esc(fmtDate(d.generatedAt)) + ".</p>" : "");
       $all("[data-days]").forEach(function (b) {
         b.addEventListener("click", function () { state.analyticsDays = Number(b.getAttribute("data-days")); viewAnalytics(); });
+      });
+      $("#analyticsSyncBtn").addEventListener("click", async function () {
+        var btn = this; busy(btn, true, "Syncing…");
+        try {
+          var r = await API.post("/api/analytics/sync", {});
+          var synced = asArray(r.synced).length;
+          $("#analyticsSyncAlert").innerHTML = '<div class="alert ' + (synced ? "alert-ok" : "alert-warn") + '">' +
+            esc(r.message || ("Synced " + synced + " account(s).")) +
+            (asArray(r.unavailable).length ? " Unavailable: " + esc(asArray(r.unavailable).join(", ")) + "." : "") + "</div>";
+          if (synced) setTimeout(viewAnalytics, 900);
+        } catch (e) {
+          $("#analyticsSyncAlert").innerHTML = '<div class="alert alert-error">' + esc(errMsg(e)) + "</div>";
+        } finally { busy(btn, false); }
       });
     } catch (e) { appEl.innerHTML = pageHead("Analytics", "Analytics", "") + errorState(e, "analytics"); bindRetry(appEl); }
   }
@@ -895,23 +1343,27 @@
       "Review comments, get a suggested reply, edit it, and only send when you approve.") + loading("Loading comments…");
     try {
       var res = await API.get("/api/comments");
-      var comments = asArray(res.comments || res);
+      var comments = asArray(res.items || res.comments || res);
+      var syncNote = res.syncError
+        ? '<div class="alert alert-warn"><strong>Could not sync new comments from Meta:</strong> ' + esc(res.syncError) +
+          " Showing previously stored comments.</div>" : "";
       appEl.innerHTML = pageHead("Comments", "Comments",
         "Review comments, get a suggested reply, edit it, and only send when you approve.") +
+        syncNote +
         (comments.length ? '<div class="list">' + comments.map(function (c) {
-          var suggested = c.suggestedReply || c.suggestion || "";
+          var suggested = ""; /* suggestions come from the suggest-reply endpoint, not the list */
           return '<article class="card" data-comment="' + esc(c.id) + '">' +
             '<div class="row-between"><span class="item-title">' + esc(c.author || c.authorName || c.name || "Commenter") + "</span>" +
-            '<span class="row">' + (c.category ? '<span class="pill pill-teal">' + esc(c.category) + "</span>" : "") +
-            (c.status ? statusBadge(c.status) : "") + "</span></div>" +
-            '<p class="small muted">' + esc(platformLabel(c.platform)) + (c.createdAt ? " · " + esc(fmtDate(c.createdAt)) : "") +
-            (c.postTitle ? " · on " + esc(c.postTitle) : "") + "</p>" +
-            '<p class="caption-preview">' + esc(c.message || c.text || c.comment || "") + "</p>" +
-            '<label>Reply</label><textarea rows="3" data-reply placeholder="Write a reply, or ask AI to suggest one.">' + esc(suggested) + "</textarea>" +
-            '<div class="row mt"><button type="button" class="btn btn-ghost btn-sm" data-suggest="' + esc(c.id) + '">✦ Suggest reply</button>' +
+            '<span class="row">' + (c.repliedAt ? '<span class="pill pill-ok">Replied</span>' : '<span class="pill pill-warn">Needs reply</span>') + "</span></div>" +
+            '<p class="small muted">' + esc(platformLabel(c.platform)) +
+            ((c.commentedAt || c.createdAt) ? " · " + esc(fmtDate(c.commentedAt || c.createdAt)) : "") + "</p>" +
+            '<p class="caption-preview">' + esc(c.message || "") + "</p>" +
+            (c.replyText ? '<p class="small muted">Your reply: ' + esc(c.replyText) + "</p>" : "") +
+            '<label for="reply-' + esc(c.id) + '">Reply</label><textarea id="reply-' + esc(c.id) + '" rows="3" data-reply placeholder="Write a reply, or ask AI to suggest one.">' + esc(suggested) + "</textarea>" +
+            '<div class="row mt"><button type="button" class="btn btn-ghost btn-sm" data-suggest="' + esc(c.id) + '">' + icon("sparkles") + ' Suggest reply</button>' +
             '<button type="button" class="btn btn-primary btn-sm" data-send="' + esc(c.id) + '">Approve &amp; send reply</button></div></article>';
         }).join("") + "</div>"
-        : emptyState("◐", "No comments to review", "New Facebook and Instagram comments will appear here for your review."));
+        : emptyState("comments", "No comments to review", "New Facebook and Instagram comments will appear here for your review."));
       $all("[data-suggest]").forEach(function (btn) {
         btn.addEventListener("click", async function () {
           busy(btn, true, "Thinking…");
@@ -949,8 +1401,9 @@
     appEl.innerHTML = pageHead("Notifications", "Notifications", "") + loading("Loading notifications…");
     try {
       var res = await API.get("/api/notifications");
-      var items = asArray(res.notifications || res);
-      var unread = items.filter(function (n) { return !n.read && !n.readAt; }).length;
+      var items = asArray(res.items || res.notifications || res);
+      var unread = typeof res.unreadCount === "number" ? res.unreadCount
+        : items.filter(function (n) { return !n.read && !n.readAt; }).length;
       appEl.innerHTML = pageHead("Notifications", "Notifications",
         unread ? unread + " unread." : "You are all caught up.",
         items.length ? '<button type="button" class="btn btn-ghost btn-sm" id="readAllBtn">Mark all read</button>' : "") +
@@ -963,7 +1416,7 @@
             (isUnread ? '<p class="mt"><button type="button" class="btn btn-ghost btn-sm" data-read="' + esc(n.id) + '">Mark read</button></p>' : "") +
             "</article>";
         }).join("") + "</div>"
-        : emptyState("♪", "No notifications", "Approvals needed, publishing results and account alerts will appear here."));
+        : emptyState("bell", "No notifications", "Approvals needed, publishing results and account alerts will appear here."));
       var all = $("#readAllBtn");
       if (all) all.addEventListener("click", async function () {
         busy(all, true);
@@ -981,39 +1434,56 @@
   }
 
   /* ---------- accounts (Meta) ---------- */
-  async function viewAccounts() {
+  async function viewAccounts(params) {
     appEl.innerHTML = pageHead("Accounts", "Facebook & Instagram",
       "Connect through official Meta OAuth. Autopilot only ever uses the Page and Instagram account you select.") + loading("Loading accounts…");
-    var accounts = [], loadError = null;
-    try { var res = await API.get("/api/meta/accounts"); accounts = asArray(res.accounts || res); }
-    catch (e) { loadError = e; }
+    var accounts = [], pendingPages = [], loadError = null;
+    try {
+      var res = await API.get("/api/meta/accounts");
+      accounts = asArray(res.accounts || res);
+      pendingPages = asArray(res.pendingPages);
+    } catch (e) { loadError = e; }
+    var oauthNote = "";
+    if (params && params.get("connected") === "1") {
+      oauthNote = '<div class="alert alert-ok">Meta connected. Select your Page below to finish setup.</div>';
+    } else if (params && params.get("connected") === "0") {
+      oauthNote = '<div class="alert alert-error">Meta connection did not complete' +
+        (params.get("error") ? " (" + esc(params.get("error")) + ")" : "") + ". Please try connecting again.</div>";
+    }
     function accountCard(a) {
-      var pages = asArray(a.pages || a.availablePages);
+      var expires = a.tokenExpiresAt || a.expiresAt;
+      var expired = expires && new Date(expires) < new Date();
       return '<article class="card"><div class="row-between"><h2>' + esc(platformLabel([a.platform])) + "</h2>" +
         (a.connected ? '<span class="pill pill-ok">Connected</span>' : '<span class="pill pill-warn">Not connected</span>') + "</div>" +
-        (a.name || a.pageName || a.username ? '<p><strong>' + esc(a.name || a.pageName || a.username) + "</strong></p>" : "") +
-        (a.pageId || a.id ? '<p class="small muted">ID: ' + esc(a.pageId || a.id) + "</p>" : "") +
-        (a.expiresAt ? '<p class="small ' + (new Date(a.expiresAt) < new Date() ? "" : "muted") + '">Access ' +
-          (new Date(a.expiresAt) < new Date() ? "<strong>expired</strong> " : "expires ") + esc(fmtDate(a.expiresAt)) + "</p>" : "") +
-        (pages.length ? '<h3 class="mt">Select Page / account</h3><div class="list">' + pages.map(function (p) {
-          var pid = p.id || p.pageId;
-          return '<div class="switch-row"><div><strong>' + esc(p.name || p.username || pid) + '</strong>' +
-            (p.username ? '<p class="small muted">@' + esc(p.username) + "</p>" : "") + "</div>" +
-            '<button type="button" class="btn btn-primary btn-sm" data-select-page="' + esc(pid) + '">Select</button></div>';
-        }).join("") + "</div>" : "") +
+        (a.name ? '<p><strong>' + esc(a.name) + "</strong></p>" : "") +
+        (a.username ? '<p class="small muted">@' + esc(a.username) + "</p>" : "") +
+        (a.pageId ? '<p class="small muted">Page ID: ' + esc(a.pageId) + "</p>" : "") +
+        (expires ? '<p class="small ' + (expired ? "" : "muted") + '">Access ' +
+          (expired ? "<strong>expired</strong> " : "expires ") + esc(fmtDate(expires)) + "</p>" : "") +
         (a.connected ? '<p class="mt"><button type="button" class="btn btn-danger btn-sm" data-disconnect="' + esc(a.platform) + '">Disconnect ' +
           esc(platformLabel([a.platform])) + "</button></p>" : "") + "</article>";
     }
+    var pendingCard = pendingPages.length
+      ? '<section class="card mb"><h2>Select your Facebook Page</h2>' +
+        '<p class="muted small">Meta returned these Pages. Autopilot will use only the one you select, ' +
+        "plus its linked Instagram professional account if there is one.</p>" +
+        '<div class="list">' + pendingPages.map(function (pg) {
+          var pid = pg.pageId || pg.accountId || pg.id;
+          return '<div class="switch-row"><div><strong>' + esc(pg.name || pid) + "</strong>" +
+            '<p class="small muted">Page ID: ' + esc(pid) + "</p></div>" +
+            '<button type="button" class="btn btn-primary btn-sm" data-select-page="' + esc(pid) + '">Select</button></div>';
+        }).join("") + "</div></section>"
+      : "";
     appEl.innerHTML = pageHead("Accounts", "Facebook & Instagram",
       "Connect through official Meta OAuth. Autopilot only ever uses the Page and Instagram account you select.") +
       '<section class="card mb"><h2>Connect with Meta</h2>' +
       '<p class="muted">You will be redirected to Meta to approve access for your Facebook Page and linked Instagram professional account. ' +
       "Meta app review may be required before publishing permissions work in production — if Meta refuses a permission, that is shown honestly, never worked around.</p>" +
       '<p class="mt"><button type="button" class="btn btn-primary" id="metaConnectBtn">Connect Facebook + Instagram</button></p>' +
-      '<div id="metaAlert"></div></section>' +
+      '<div id="metaAlert">' + oauthNote + '</div></section>' + pendingCard +
       (loadError ? errorState(loadError, "accounts")
         : accounts.length ? '<div class="grid grid-2 mb">' + accounts.map(accountCard).join("") + "</div>"
-        : emptyState("◎", "No accounts connected yet", "Use the Meta connect button above to link your Page and Instagram account.")) +
+        : emptyState("accounts", "No accounts connected yet", "Use the Meta connect button above to link your Page and Instagram account.")) +
       '<section class="card"><h2>Select a Page by ID</h2>' +
       '<p class="muted small">If Meta returned several Pages and they are not listed above, paste the Page ID to select it.</p>' +
       '<form id="selectPageForm"><label for="pageId">Page ID</label><input id="pageId" required placeholder="e.g. 123456789012345">' +
@@ -1081,6 +1551,9 @@
         '<label class="switch"><input type="checkbox" id="autopilotEnabled"' + (s.autopilotEnabled ? " checked" : "") + ' aria-label="Autopilot enabled"><span></span></label></div>' +
         '<div class="switch-row"><div><strong>Paused</strong><p class="small muted">Pause stops all automatic publishing immediately.</p></div>' +
         '<label class="switch"><input type="checkbox" id="autopilotPaused"' + (s.autopilotPaused ? " checked" : "") + ' aria-label="Autopilot paused"><span></span></label></div>' +
+        '<label for="brandVoice">Brand voice</label>' +
+        '<textarea id="brandVoice" rows="3" placeholder="e.g. Warm, practical, simple English for beginner AI creators.">' + esc(s.brandVoice || "") + "</textarea>" +
+        '<p class="field-hint">Guides AI-generated captions. Stored on your Worker.</p>' +
         '<label for="timezone">Timezone</label><select id="timezone">' +
           tzOptions.map(function (tz) { return '<option' + (tz === state.timezone ? " selected" : "") + ">" + esc(tz) + "</option>"; }).join("") + "</select>" +
         '<p class="field-hint">Scheduling and dashboard dates use this timezone. Default: Africa/Lagos.</p>' +
@@ -1091,23 +1564,36 @@
         '<form id="aiForm"><label for="aiProvider">Provider name</label><input id="aiProvider" placeholder="e.g. openai-compatible" value="' + esc(ai.provider || "") + '">' +
         '<label for="aiBaseUrl">Base URL</label><input id="aiBaseUrl" type="url" placeholder="https://api.example.com/v1" value="' + esc(ai.baseUrl || "") + '">' +
         '<label for="aiModel">Model</label><input id="aiModel" placeholder="Model name" value="' + esc(ai.model || "") + '">' +
+        '<label for="aiImageModel">Image model (for generated images)</label><input id="aiImageModel" placeholder="e.g. your provider image model" value="' + esc(ai.imageModel || "") + '">' +
+        '<p class="field-hint">' + (ai.imageConfigured ? "Image generation is configured." :
+          "Image generation needs an API key and an image model. Autopilot generates images only — never videos.") + "</p>" +
         '<label for="aiApiKey">API key (write-only)</label><input id="aiApiKey" type="password" autocomplete="off" placeholder="' +
           (ai.configured ? "•••••••• (leave blank to keep current key)" : "Paste your AI provider key") + '">' +
         '<p class="field-hint">Sent once to your Worker and stored there as a secret. It is never displayed again.</p>' +
         '<div class="row mt"><button type="submit" class="btn btn-primary" id="aiSaveBtn">Save AI provider</button>' +
         '<button type="button" class="btn btn-ghost" id="aiTestBtn">Test connection</button></div></form>' +
         '<div id="aiAlert"></div></section>' +
+      '<section class="card"><h2>Media storage (Supabase)</h2>' +
+        '<p>' + (s.mediaStorage && s.mediaStorage.configured
+          ? '<span class="pill pill-ok">Configured</span>'
+          : '<span class="pill pill-warn">Not configured</span>') +
+        ' <span class="muted small">Bucket: ' + esc((s.mediaStorage && s.mediaStorage.bucket) || "aivora-media") +
+        ((s.mediaStorage && s.mediaStorage.bucketPublic) ? " (public)" : " (private, signed URLs)") + "</span></p>" +
+        '<p class="small muted">Generated images and your uploaded images/videos are stored in Supabase Storage. ' +
+        "The service-role key lives only as a Cloudflare Worker secret — it is never shown here or sent to this browser. " +
+        "See docs/SUPABASE_SETUP.md in the repository to connect it.</p></section>" +
       '<section class="card"><h2>Category rules</h2>' +
         '<p class="muted small">“Auto” categories may publish without approval. “Approval” categories always wait for you. ' +
         "Promotions, pricing and sensitive content should stay on Approval — the Worker enforces this even if a category is set to Auto.</p>" +
-        (categories.length ? categories.map(function (c, i) {
-          var mode = String(c.mode || "approval").toLowerCase();
-          return '<div class="switch-row"><div><strong>' + esc(c.name || c.id) + '</strong><p class="small muted">' +
-            (mode === "auto" ? "May auto-publish" : "Always needs approval") + '</p></div>' +
-            '<select data-category-mode="' + i + '" style="width:auto" aria-label="Mode for ' + esc(c.name || c.id) + '">' +
-            '<option value="auto"' + (mode === "auto" ? " selected" : "") + ">Auto</option>" +
-            '<option value="approval"' + (mode !== "auto" ? " selected" : "") + ">Approval</option></select></div>";
-        }).join("") + '<p class="mt"><button type="button" class="btn btn-primary" id="saveCategoriesBtn">Save category rules</button></p>'
+        (categories.length ? categories.map(function (c) {
+          var mode = String(c.mode || "APPROVAL").toUpperCase();
+          return '<div class="switch-row"><div><strong>' + esc(c.name || c.id) + '</strong>' +
+            (c.description ? '<p class="small muted">' + esc(c.description) + "</p>" : "") + "</div>" +
+            '<span class="pill ' + (mode === "AUTO" ? "pill-teal" : "pill-warn") + '">' +
+            (mode === "AUTO" ? "Auto" : "Approval") + "</span></div>";
+        }).join("") +
+        '<p class="field-hint">These rules are set in your Worker database. Editing them from the dashboard ' +
+        "is not supported by the Worker yet, so they are shown read-only rather than pretending to save.</p>"
         : '<p class="muted">No categories were returned by the API.</p>') + "</section>" +
       '<section class="card"><h2>Worker API URL</h2>' + apiUrlField() +
         '<div class="row mt"><button type="button" class="btn btn-primary" id="saveApiUrlBtn">Save API URL</button>' +
@@ -1118,6 +1604,8 @@
         '<label for="currentPassword">Current password</label><input id="currentPassword" type="password" autocomplete="current-password" required>' +
         '<label for="newPassword">New password</label><input id="newPassword" type="password" autocomplete="new-password" minlength="8" required>' +
         '<p class="mt"><button type="submit" class="btn btn-coral" id="passwordBtn">Change password</button></p></form></section>' +
+      '<section class="card"><h2>About / how Autopilot decides</h2>' +
+        '<p class="small">AIVORA AUTOPILOT is your private owner dashboard. Routine educational posts may auto-publish; promotions, pricing and sensitive content always need your approval. That hybrid rule is enforced by the Worker and is never bypassed. Statistics come only from your database and official Meta responses — unavailable numbers are labelled, never invented.</p></section>' +
       '<section class="card"><h2>Session</h2><p class="muted">Logged in as <strong>' + esc(API.username() || "owner") + "</strong>.</p>" +
         '<p class="mt"><button type="button" class="btn btn-ghost" id="logoutBtnSettings">Log out</button></p></section>' +
       "</div>";
@@ -1127,9 +1615,15 @@
       try {
         var updated = await API.put("/api/settings", {
           timezone: $("#timezone").value,
-          autopilotEnabled: $("#autopilotEnabled").checked,
-          autopilotPaused: $("#autopilotPaused").checked
+          brandVoice: $("#brandVoice").value,
+          autopilotEnabled: $("#autopilotEnabled").checked
         });
+        /* PUT /api/settings ignores autopilotPaused; pause/resume has its
+           own endpoints, so call the right one when the switch differs. */
+        if ($("#autopilotPaused").checked !== !!s.autopilotPaused) {
+          await API.post($("#autopilotPaused").checked ? "/api/autopilot/pause" : "/api/autopilot/resume", {});
+          s.autopilotPaused = $("#autopilotPaused").checked;
+        }
         if (updated && updated.timezone) state.timezone = updated.timezone;
         else state.timezone = $("#timezone").value;
         updateAutopilotPill({ enabled: $("#autopilotEnabled").checked, paused: $("#autopilotPaused").checked });
@@ -1140,7 +1634,7 @@
     $("#aiForm").addEventListener("submit", async function (e) {
       e.preventDefault();
       var btn = $("#aiSaveBtn"); busy(btn, true, "Saving…");
-      var body = { provider: $("#aiProvider").value.trim(), baseUrl: $("#aiBaseUrl").value.trim(), model: $("#aiModel").value.trim() };
+      var body = { provider: $("#aiProvider").value.trim(), baseUrl: $("#aiBaseUrl").value.trim(), model: $("#aiModel").value.trim(), imageModel: $("#aiImageModel").value.trim() };
       var key = $("#aiApiKey").value;
       if (key) body.apiKey = key;
       try {
@@ -1153,23 +1647,12 @@
       var btn = this; busy(btn, true, "Testing…");
       try {
         var r = await API.post("/api/settings/ai/test", {});
-        $("#aiAlert").innerHTML = '<div class="alert alert-ok">' + esc(r.message || "AI provider connection works.") + "</div>";
+        $("#aiAlert").innerHTML = '<div class="alert alert-ok">AI provider connection works' +
+          (r.provider ? " (" + esc(r.provider) + (r.model ? " · " + esc(r.model) : "") + ")" : "") + ".</div>";
       } catch (e) {
         $("#aiAlert").innerHTML = '<div class="alert ' + (e.error === "ai_not_configured" || e.status === 503 ? "alert-warn" : "alert-error") + '">' +
           esc(errMsg(e)) + "</div>";
       } finally { busy(btn, false); }
-    });
-    var catBtn = $("#saveCategoriesBtn");
-    if (catBtn) catBtn.addEventListener("click", async function () {
-      busy(catBtn, true, "Saving…");
-      var updatedCats = categories.map(function (c, i) {
-        var sel = $('[data-category-mode="' + i + '"]');
-        return { id: c.id, name: c.name, mode: sel ? sel.value : c.mode };
-      });
-      try {
-        await API.put("/api/settings", { categories: updatedCats });
-        toast("Category rules saved.", "ok"); viewSettings();
-      } catch (e) { toast(errMsg(e), "error"); busy(catBtn, false); }
     });
     $("#saveApiUrlBtn").addEventListener("click", function () {
       saveApiUrlFromField();
@@ -1209,18 +1692,18 @@
   /* ---------- more (mobile) ---------- */
   function viewMore() {
     var tiles = [
-      ["#/content", "☰", "Content", "All drafts & posts"],
-      ["#/media", "▣", "Media", "Images & videos"],
-      ["#/assistant", "✧", "Assistant", "AI tasks"],
-      ["#/analytics", "↗", "Analytics", "Real Meta numbers"],
-      ["#/comments", "◐", "Comments", "Review & reply"],
-      ["#/notifications", "♪", "Notifications", "Alerts & results"],
-      ["#/accounts", "◎", "Accounts", "Facebook & Instagram"],
-      ["#/settings", "⚙", "Settings", "AI, rules & API URL"]
+      ["#/content", "content", "Content", "All drafts & posts"],
+      ["#/media", "media", "Media", "Images & videos"],
+      ["#/assistant", "assistant", "Assistant", "AI tasks"],
+      ["#/analytics", "chart", "Analytics", "Real Meta numbers"],
+      ["#/comments", "comments", "Comments", "Review & reply"],
+      ["#/notifications", "bell", "Notifications", "Alerts & results"],
+      ["#/accounts", "accounts", "Accounts", "Facebook & Instagram"],
+      ["#/settings", "settings", "Settings", "AI, rules & API URL"]
     ];
     appEl.innerHTML = pageHead("More", "Everything else", "") +
       '<div class="more-grid">' + tiles.map(function (t) {
-        return '<a class="card more-tile" href="' + t[0] + '"><span class="nav-ico">' + t[1] + "</span>" + esc(t[2]) +
+        return '<a class="card more-tile" href="' + t[0] + '"><span class="nav-ico">' + icon(t[1]) + "</span>" + esc(t[2]) +
           "<small>" + esc(t[3]) + "</small></a>";
       }).join("") + '</div><p class="mt"><button type="button" class="btn btn-ghost btn-block" id="logoutBtnMore">Log out</button></p>';
     $("#logoutBtnMore").addEventListener("click", doLogout);
@@ -1263,7 +1746,25 @@
     var view = ROUTES[parsed.route] || viewDashboard;
     setActiveNav(ROUTES[parsed.route] ? parsed.route : "dashboard");
     window.scrollTo(0, 0);
-    view(parsed.params);
+    if (API.isPlaceholder() && parsed.route !== "settings") {
+      setAutopilotPill("not-connected");
+      appEl.innerHTML = pageHead("AIVORA AUTOPILOT", "Not connected yet", "") + notConnectedState();
+      return;
+    }
+    try {
+      var result = view(parsed.params);
+      if (result && typeof result.catch === "function") {
+        result.catch(function (e) {
+          pillForError(e);
+          appEl.innerHTML = pageHead("AIVORA AUTOPILOT", "Something went wrong", "") + errorState(e, parsed.route);
+          bindRetry(appEl);
+        });
+      }
+    } catch (e) {
+      pillForError(e);
+      appEl.innerHTML = pageHead("AIVORA AUTOPILOT", "Something went wrong", "") + errorState(e, parsed.route);
+      bindRetry(appEl);
+    }
   }
   async function checkAuth(wantedRoute) {
     try {
@@ -1279,12 +1780,20 @@
             state.settings = await API.get("/api/settings");
             if (state.settings.timezone) state.timezone = state.settings.timezone;
             updateAutopilotPill({ enabled: state.settings.autopilotEnabled, paused: state.settings.autopilotPaused });
-          } catch (e) { /* dashboard/settings will surface errors */ }
+          } catch (e) { pillForError(e); /* dashboard/settings will surface errors */ }
         }
         return true;
       }
       viewLogin(); return false;
     } catch (e) {
+      pillForError(e);
+      if (API.session() && wantedRoute !== "login" && wantedRoute !== "setup") {
+        // Already signed in on this device but the Worker is unreachable:
+        // show the shell with a clear not-connected/error state instead of
+        // bouncing to login or leaving a blank dashboard.
+        authChecked = true;
+        return true;
+      }
       authChecked = false;
       var notice = API.isPlaceholder()
         ? "The Worker API URL is still the placeholder. Paste your deployed Worker URL below, then log in or set up."
@@ -1299,5 +1808,6 @@
     viewLogin("Your session has expired. Please log in again.");
   });
   document.getElementById("logoutBtnSide").addEventListener("click", doLogout);
+  setAutopilotPill("not-connected"); // until settings/dashboard confirm a state
   render();
 })();

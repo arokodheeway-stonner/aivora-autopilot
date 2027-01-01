@@ -133,3 +133,13 @@ only because the frontend holds no secrets — keep it that way.
   invalidates stored Meta tokens (reconnect required); rotating
   `SETUP_TOKEN` only matters before first-run setup is complete.
 - **Before every deploy:** `node --test "tests/*.test.mjs"` should pass.
+
+## Media storage (Supabase)
+
+Before using uploads or AI image generation, complete
+[SUPABASE_SETUP.md](SUPABASE_SETUP.md): private bucket `aivora-media`,
+`SUPABASE_URL` in `worker/wrangler.toml`, and the
+`SUPABASE_SERVICE_ROLE_KEY` Worker secret. Apply migration
+`0002_media.sql` (`npx wrangler d1 migrations apply aivora-autopilot --remote`)
+before deploying a Worker that expects it. Autopilot generates images
+only; videos are always supplied by the owner.

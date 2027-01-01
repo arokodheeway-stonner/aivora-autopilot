@@ -40,6 +40,18 @@ export function isEligible(item, options = {}) {
   if (options.autopilotEnabled === false) reasons.push('Autopilot is disabled');
   if (options.autopilotPaused === true) reasons.push('Autopilot is paused');
 
+  // VIDEO REQUIRED hard block: videos are always supplied by the owner.
+  // A post waiting for its video can never publish, whatever its status.
+  const mediaRequirement = item.mediaRequirement ?? item.media_requirement ?? 'none';
+  const mediaStatus = item.mediaStatus ?? item.media_status ?? 'ready';
+  const hasVideo = Boolean(item.videoUrl ?? item.video_url ?? item.mediaId ?? item.media_id);
+  if ((mediaRequirement === 'video' && !hasVideo) || mediaStatus === 'waiting_for_video') {
+    reasons.push('VIDEO REQUIRED: waiting for the owner to upload a video');
+  }
+  if (mediaStatus === 'waiting_for_image' && !(item.imageUrl ?? item.image_url ?? item.mediaId ?? item.media_id)) {
+    reasons.push('Waiting for an image to be attached');
+  }
+
   if (item.classification === 'APPROVAL' && !item.approvedAt) {
     reasons.push('Content requires approval and has not been approved');
   }

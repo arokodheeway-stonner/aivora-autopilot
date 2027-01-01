@@ -117,7 +117,13 @@ Full walkthrough: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). In short:
    origin, then enable **Settings → Pages → Source: GitHub Actions** and
    push to `main`. The site will be at
    `https://YOUR-USERNAME.github.io/aivora-autopilot/`.
-4. **First run** — open the dashboard, complete setup with your
+4. **Media storage** — create the private Supabase Storage bucket
+   `aivora-media`, set `SUPABASE_URL` in `worker/wrangler.toml` and the
+   `SUPABASE_SERVICE_ROLE_KEY` Worker secret. Autopilot generates
+   **images only**; videos are always uploaded by you (VIDEO REQUIRED
+   posts cannot publish without your video). See
+   [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md).
+5. **First run** — open the dashboard, complete setup with your
    `SETUP_TOKEN`, then connect Facebook/Instagram via Meta OAuth.
 
 Local checks (no deployment, no secrets needed):

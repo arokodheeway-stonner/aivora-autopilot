@@ -42,8 +42,6 @@ README.md, .env.example, .gitignore
   hashtag generation with brand voice, regeneration, manual editing,
   repetition detection against previous content. Unconfigured → clear
   `ai_not_configured` 503, never fake content. No trend/news claims.
-- **§9 Media** — Public-URL registration (works free today) + optional R2
-  upload binding; without R2 the upload endpoint returns an honest 501.
   No image-generation claims.
 - **§10 Hybrid engine** — Classification: Category A (education/tutorial/
   tools/creator/motivation) auto; Category B (promotion/pricing/discounts/
@@ -121,7 +119,6 @@ README.md, .env.example, .gitignore
    account linked to the Facebook Page.
 4. **AI provider**: an OpenAI-compatible API key (entered in Settings,
    stored encrypted) — until then AI features show a configuration message.
-5. Optional: Cloudflare R2 bucket for direct media uploads (URL registration
    works without it).
 
 ## Known limitations

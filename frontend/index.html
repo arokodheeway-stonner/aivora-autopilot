@@ -6,7 +6,7 @@
 <title>AIVORA AUTOPILOT</title>
 <meta name="description" content="Private single-owner AI social media automation for your Facebook Page and Instagram professional account.">
 <meta name="theme-color" content="#159EAA">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23159EAA'/%3E%3Cstop offset='1' stop-color='%23E58B73'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Ctext x='32' y='44' font-family='Arial,sans-serif' font-size='34' font-weight='700' fill='%23FFF8F0' text-anchor='middle'%3EA%3C/text%3E%3C/svg%3E">
+<link rel="icon" type="image/png" href="assets/images/favicon.png">
 <link rel="stylesheet" href="assets/css/app.css">
 </head>
 <body>
@@ -15,22 +15,22 @@
 <div id="shell" class="shell" hidden>
   <aside class="sidebar glass" aria-label="Primary">
     <a class="brand" href="#/dashboard">
-      <span class="brand-mark" aria-hidden="true">A</span>
+      <span class="brand-mark"><img src="assets/images/aivora-icon.png" alt="AIVORA logo"></span>
       <span class="brand-text"><strong>AIVORA</strong><small>AUTOPILOT</small></span>
     </a>
     <nav class="side-nav" id="sideNav">
-      <a href="#/dashboard" data-route="dashboard"><span class="nav-ico">⌂</span>Home</a>
-      <a href="#/create" data-route="create"><span class="nav-ico">✦</span>Create</a>
-      <a href="#/calendar" data-route="calendar"><span class="nav-ico">▦</span>Calendar</a>
-      <a href="#/approvals" data-route="approvals"><span class="nav-ico">✓</span>Approvals</a>
-      <a href="#/content" data-route="content"><span class="nav-ico">☰</span>Content</a>
-      <a href="#/media" data-route="media"><span class="nav-ico">▣</span>Media</a>
-      <a href="#/assistant" data-route="assistant"><span class="nav-ico">✧</span>Assistant</a>
-      <a href="#/analytics" data-route="analytics"><span class="nav-ico">↗</span>Analytics</a>
-      <a href="#/comments" data-route="comments"><span class="nav-ico">◐</span>Comments</a>
-      <a href="#/notifications" data-route="notifications"><span class="nav-ico">♪</span>Notifications</a>
-      <a href="#/accounts" data-route="accounts"><span class="nav-ico">◎</span>Accounts</a>
-      <a href="#/settings" data-route="settings"><span class="nav-ico">⚙</span>Settings</a>
+      <a href="#/dashboard" data-route="dashboard"><span class="nav-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 11.5 12 4l8 7.5"/><path d="M6 10v9h12v-9"/><path d="M10 19v-5h4v5"/></svg></span>Home</a>
+      <a href="#/create" data-route="create"><span class="nav-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 4l1.7 4.3L18 10l-4.3 1.7L12 16l-1.7-4.3L6 10l4.3-1.7z"/><path d="M19 15l.8 2 2 .8-2 .8L19 20.6l-.8-2-2-.8 2-.8z"/></svg></span>Create</a>
+      <a href="#/calendar" data-route="calendar"><span class="nav-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="6" width="16" height="14" rx="3"/><path d="M4 10.5h16M8.5 4v4M15.5 4v4"/></svg></span>Calendar</a>
+      <a href="#/approvals" data-route="approvals"><span class="nav-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/></svg></span>Approvals<span class="nav-badge" data-approvals-badge hidden></span></a>
+      <a href="#/content" data-route="content"><span class="nav-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4.5" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1" fill="currentColor" stroke="none"/></svg></span>Content</a>
+      <a href="#/media" data-route="media"><span class="nav-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="5" width="16" height="14" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m5 17 4.5-4 3 2.6L16 12l3 3"/></svg></span>Media</a>
+      <a href="#/assistant" data-route="assistant"><span class="nav-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3.2"/></svg></span>Assistant</a>
+      <a href="#/analytics" data-route="analytics"><span class="nav-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 4v15a1 1 0 0 0 1 1h15"/><path d="M8 16v-5M12 16V8M16 16v-8"/></svg></span>Analytics</a>
+      <a href="#/comments" data-route="comments"><span class="nav-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 12a7.5 7.5 0 0 1-7.5 7.5c-1.2 0-2.4-.3-3.4-.8L4 20l1.3-5A7.5 7.5 0 1 1 20 12z"/><path d="M8.5 10.5h7M8.5 13.5h4.5"/></svg></span>Comments</a>
+      <a href="#/notifications" data-route="notifications"><span class="nav-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 16v-5a6 6 0 1 1 12 0v5l1.5 3h-15z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/></svg></span>Notifications</a>
+      <a href="#/accounts" data-route="accounts"><span class="nav-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg></span>Accounts</a>
+      <a href="#/settings" data-route="settings"><span class="nav-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/></svg></span>Settings</a>
     </nav>
     <div class="side-foot">
       <p class="side-user" id="sideUser"></p>
@@ -41,25 +41,25 @@
   <div class="main-wrap">
     <header class="topbar glass">
       <a class="brand brand-compact" href="#/dashboard">
-        <span class="brand-mark" aria-hidden="true">A</span>
+        <span class="brand-mark"><img src="assets/images/aivora-icon.png" alt="AIVORA logo"></span>
         <span class="brand-text"><strong>AIVORA</strong><small>AUTOPILOT</small></span>
       </a>
       <div class="topbar-actions">
-        <span id="autopilotPill" class="pill pill-muted" title="Autopilot status">Autopilot …</span>
-        <a class="icon-btn" href="#/notifications" aria-label="Notifications" title="Notifications">♪</a>
-        <a class="icon-btn" href="#/settings" aria-label="Settings" title="Settings">⚙</a>
+        <span id="autopilotPill" class="pill pill-muted" title="Autopilot status">Autopilot: Not connected</span>
+        <a class="icon-btn" href="#/notifications" aria-label="Notifications" title="Notifications"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 16v-5a6 6 0 1 1 12 0v5l1.5 3h-15z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/></svg></a>
+        <a class="icon-btn" href="#/settings" aria-label="Settings" title="Settings"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/></svg></a>
       </div>
     </header>
     <main id="app" class="app" tabindex="-1" aria-live="polite"></main>
-    <footer class="app-foot">AIVORA AUTOPILOT · Private owner dashboard · Routine educational posts may auto-publish; promotions, pricing and sensitive content always need your approval.</footer>
+    <footer class="app-foot">AIVORA AUTOPILOT · Private owner dashboard</footer>
   </div>
 
   <nav class="bottom-nav glass" aria-label="Mobile">
-    <a href="#/dashboard" data-route="dashboard"><span class="nav-ico">⌂</span><small>Home</small></a>
-    <a href="#/create" data-route="create"><span class="nav-ico">✦</span><small>Create</small></a>
-    <a href="#/calendar" data-route="calendar"><span class="nav-ico">▦</span><small>Calendar</small></a>
-    <a href="#/approvals" data-route="approvals"><span class="nav-ico">✓</span><small>Approvals</small></a>
-    <a href="#/more" data-route="more"><span class="nav-ico">•••</span><small>More</small></a>
+    <a href="#/dashboard" data-route="dashboard"><span class="nav-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 11.5 12 4l8 7.5"/><path d="M6 10v9h12v-9"/><path d="M10 19v-5h4v5"/></svg></span><small>Home</small></a>
+    <a href="#/create" data-route="create"><span class="nav-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 4l1.7 4.3L18 10l-4.3 1.7L12 16l-1.7-4.3L6 10l4.3-1.7z"/><path d="M19 15l.8 2 2 .8-2 .8L19 20.6l-.8-2-2-.8 2-.8z"/></svg></span><small>Create</small></a>
+    <a href="#/calendar" data-route="calendar"><span class="nav-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="6" width="16" height="14" rx="3"/><path d="M4 10.5h16M8.5 4v4M15.5 4v4"/></svg></span><small>Calendar</small></a>
+    <a href="#/approvals" data-route="approvals"><span class="nav-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/></svg></span><small>Approvals</small><span class="nav-badge nav-badge-float" data-approvals-badge hidden></span></a>
+    <a href="#/more" data-route="more"><span class="nav-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg></span><small>More</small></a>
   </nav>
 </div>
 

@@ -14,6 +14,23 @@ import { getOwnerSettings, logEvent, mapContent, newId, notify, nowIso } from '.
 import { decryptSecret } from '../crypto.js';
 import { publishToFacebook, publishToInstagram } from '../meta/meta.js';
 import { isEligible, nextRetryAt, idempotencyKey, MAX_PUBLISH_ATTEMPTS } from './eligibility.js';
+import { createSignedUrl, isSupabaseConfigured, SIGNED_URL_PUBLISH_SECONDS } from '../media/supabase.js';
+
+/** Refresh expiring signed URLs from Supabase just before Meta fetches media. */
+async function resolvePublishMediaUrls(env, item) {
+  if (!item.mediaId) return item;
+  const media = await env.DB.prepare('SELECT * FROM media_items WHERE id = ?').bind(item.mediaId).first();
+  if (!media?.storage_path || !isSupabaseConfigured(env)) return item;
+  const signed = await createSignedUrl(env, media.storage_path, SIGNED_URL_PUBLISH_SECONDS);
+  const resolved = { ...item };
+  if (media.media_type === 'video') resolved.videoUrl = signed.url;
+  else resolved.imageUrl = signed.url;
+  await env.DB
+    .prepare('UPDATE content_items SET image_url = ?, video_url = ?, updated_at = ? WHERE id = ?')
+    .bind(resolved.imageUrl || null, resolved.videoUrl || null, nowIso(), item.id)
+    .run();
+  return resolved;
+}
 
 async function connectedAccount(db, platform) {
   return db
@@ -83,7 +100,7 @@ export async function publishContentItem(env, contentId, options = {}) {
     err.status = 404; err.code = 'not_found';
     throw err;
   }
-  const item = mapContent(row);
+  let item = mapContent(row);
   const settings = await getOwnerSettings(db);
   const eligibility = isEligible(item, {
     now: new Date(),
@@ -97,6 +114,8 @@ export async function publishContentItem(env, contentId, options = {}) {
     err.reasons = eligibility.reasons;
     throw err;
   }
+
+  item = await resolvePublishMediaUrls(env, item);
 
   // Atomic claim: only one runner can move the item into PUBLISHING.
   const claim = await db
@@ -195,6 +214,8 @@ export async function runScheduler(env) {
            OR (status = 'FAILED' AND next_retry_at IS NOT NULL AND next_retry_at <= ?)
          )
          AND (classification = 'AUTO' OR approved_at IS NOT NULL)
+         AND media_status != 'waiting_for_video'
+         AND NOT (media_requirement = 'video' AND video_url IS NULL AND media_id IS NULL)
        ORDER BY COALESCE(scheduled_at, next_retry_at, created_at) ASC
        LIMIT 20`,
     )
