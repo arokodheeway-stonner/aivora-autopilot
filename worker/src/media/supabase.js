@@ -9,7 +9,9 @@ export const SIGNED_URL_PREVIEW_SECONDS = 60 * 60; // 1 hour dashboard preview
 
 export function supabaseConfig(env) {
   const url = String(env?.SUPABASE_URL || '').trim().replace(/\/+$/, '');
-  const serviceRoleKey = env?.SUPABASE_SERVICE_ROLE_KEY || '';
+  // Preferred: newer sb_secret_ key in SUPABASE_SECRET_KEY. Legacy
+  // service_role JWT in SUPABASE_SERVICE_ROLE_KEY remains supported.
+  const serviceRoleKey = env?.SUPABASE_SECRET_KEY || env?.SUPABASE_SERVICE_ROLE_KEY || '';
   const bucket = String(env?.SUPABASE_BUCKET || 'aivora-media').trim() || 'aivora-media';
   const bucketPublic = String(env?.SUPABASE_BUCKET_PUBLIC || '').toLowerCase() === 'true';
   return { url, serviceRoleKey, bucket, bucketPublic };
@@ -28,7 +30,7 @@ export function requireSupabase(env) {
   }
   if (!c.serviceRoleKey) {
     throw new ApiError(503, 'media_storage_not_configured',
-      'Supabase Storage is not configured: set the SUPABASE_SERVICE_ROLE_KEY Worker secret (see docs/SUPABASE_SETUP.md).');
+      'Supabase Storage is not configured: set the SUPABASE_SECRET_KEY Worker secret (sb_secret_ key; legacy SUPABASE_SERVICE_ROLE_KEY also works — see docs/SUPABASE_SETUP.md).');
   }
   return c;
 }
@@ -70,8 +72,13 @@ async function storageFetch(env, path, init = {}) {
     response = await fetch(`${c.url}/storage/v1${path}`, {
       ...init,
       headers: {
-        Authorization: `Bearer ${c.serviceRoleKey}`,
+        // New sb_secret_/sb_publishable_ keys are not JWTs: Supabase
+        // requires them on the apikey header ONLY (Bearer -> Invalid JWT).
+        // Legacy service_role JWTs go on both headers.
         apikey: c.serviceRoleKey,
+        ...(/^sb_(secret|publishable)_/.test(c.serviceRoleKey)
+          ? {}
+          : { Authorization: `Bearer ${c.serviceRoleKey}` }),
         ...(init.headers || {}),
       },
     });
