@@ -11,6 +11,7 @@ import { ApiError } from '../http.js';
 import {
   buildWritingSystemPrompt, captionSimilarity, evaluatePostQuality,
   formatInstruction, knowledgeBlock, maxTokensForFormat, normalizeFormat,
+  sanitizeCaptionText,
 } from './writing.js';
 export { captionSimilarity } from './writing.js';
 
@@ -161,8 +162,8 @@ function parseGeneratedJson(content) {
   return list
     .filter((item) => item && typeof item === 'object')
     .map((item) => ({
-      title: String(item.title || '').trim(),
-      caption: String(item.caption || item.text || '').trim(),
+      title: sanitizeCaptionText(item.title || ''),
+      caption: sanitizeCaptionText(item.caption || item.text || ''),
       hashtags: normalizeHashtags(item.hashtags),
     }))
     .filter((item) => item.caption);
@@ -317,12 +318,12 @@ export async function suggestCommentReply(env, { comment, platform, brandVoice =
       content: [
         'You draft short, warm replies to social media comments for AIVORA.',
         brandVoice ? `Brand voice: ${brandVoice}` : '',
-        'Never promise prices, discounts, results, or anything not stated. Reply with the reply text only.',
+        'Never promise prices, discounts, results, or anything not stated. Plain text only: Facebook does not render Markdown, so no **bold**, *italic*, # headings or `code`. Reply with the reply text only.',
       ].filter(Boolean).join('\n'),
     },
     { role: 'user', content: `Platform: ${platform}\nComment: ${comment}\nDraft one reply.` },
   ], { maxTokens: 200 });
-  return content.trim();
+  return sanitizeCaptionText(content);
 }
 
 // --- Repetition detection (pure) -------------------------------------------

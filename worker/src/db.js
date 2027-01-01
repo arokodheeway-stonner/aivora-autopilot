@@ -1,4 +1,5 @@
 // D1 helpers and row mappers (snake_case storage -> camelCase API).
+import { sanitizeCaptionText } from './ai/writing.js';
 
 export function nowIso() {
   return new Date().toISOString();
@@ -57,7 +58,7 @@ export function mapContent(row) {
     category: row.category,
     // Facebook only: legacy rows may still list instagram; never surface it.
     platforms: parseJson(row.platforms_json, []).filter((p) => p === 'facebook'),
-    caption: row.caption,
+    caption: row.caption ? sanitizeCaptionText(row.caption) : row.caption,
     hashtags: parseJson(row.hashtags_json, []),
     imageUrl: row.image_url,
     videoUrl: row.video_url,

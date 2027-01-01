@@ -3,6 +3,7 @@
 // (see ../crypto.js); plaintext tokens never touch the database or responses.
 
 import { ApiError } from '../http.js';
+import { sanitizeCaptionText } from '../ai/writing.js';
 
 export { encryptSecret as encryptToken, decryptSecret as decryptToken } from '../crypto.js';
 
@@ -120,7 +121,9 @@ export async function fetchInstagramAccount(env, pageId, pageToken) {
 
 export function captionWithHashtags(item) {
   const tags = (item.hashtags || []).map((t) => `#${String(t).replace(/^#+/, '')}`).join(' ');
-  return [item.caption, tags].filter(Boolean).join('\n\n').trim();
+  // Publish-time safety: strip any Markdown from legacy stored captions
+  // (Facebook shows it literally). Idempotent for already-clean text.
+  return [sanitizeCaptionText(item.caption), tags].filter(Boolean).join('\n\n').trim();
 }
 
 /** Publish to a Facebook Page. Returns { externalPostId, raw }. */

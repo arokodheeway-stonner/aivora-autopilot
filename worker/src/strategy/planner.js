@@ -22,7 +22,7 @@ import { ApiError } from '../http.js';
 import { detectRepetition, normalizeHashtags } from '../ai/provider.js';
 import {
   CONTENT_FORMATS, FORMAT_IDS, buildWritingSystemPrompt, enforceDailyFormatMix,
-  evaluatePostQuality, formatTarget, normalizeFormat,
+  evaluatePostQuality, formatTarget, normalizeFormat, sanitizeCaptionText,
 } from '../ai/writing.js';
 export { CONTENT_FORMATS, FORMAT_IDS };
 
@@ -508,7 +508,7 @@ export async function generatePlan(env, deps, { days = 3, startDate = null, now 
     const format = normalizeFormat(entry.format, entry.contentType);
     const target = formatTarget(format);
     let draft = entry.caption
-      ? { title: entry.title, caption: entry.caption, hashtags: entry.hashtags }
+      ? { title: sanitizeCaptionText(entry.title || ''), caption: sanitizeCaptionText(entry.caption), hashtags: entry.hashtags }
       : null;
     try {
       if (!draft) {

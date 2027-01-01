@@ -151,7 +151,13 @@ export function buildWritingSystemPrompt({ brandVoice = '', knowledge = null } =
     '- No fake personal experiences, testimonials, student results, earnings or business achievements. Never pretend the owner experienced something they did not provide.',
     '- No guaranteed-income or get-rich promises. Talk about skills and opportunities honestly.',
     '- Avoid generic AI phrases ("in today\'s fast-paced world", "delve into", "unlock the power", "game-changer", "revolutionize", "look no further", "it\'s important to note", "in conclusion"), repetitive motivational filler, empty paragraphs and padding. Every paragraph must add value; never stretch a post with repetition.',
-    '- Emojis: none by default; at most one or two where they genuinely help. Hashtags go in the hashtags field, not stuffed into the text.',
+    '- Emojis: none by default; at most one or two where they genuinely help, never forced into every post. Hashtags go in the hashtags field, not stuffed into the text.',
+    '',
+    'PLAIN TEXT ONLY — FACEBOOK DOES NOT RENDER MARKDOWN:',
+    '- Never use Markdown syntax: no **bold**, no *italic* or _italic_, no # headings, no `code`, no [text](url) links, no --- rules, no > quotes. Facebook shows those symbols literally as asterisks and hashes.',
+    '- Structure with blank lines between paragraphs and short section lines in plain words. Numbered steps as plain "1." "2." "3." lines. Bullets, if needed, as simple "•" lines.',
+    '- For emphasis, use word choice and sentence rhythm; ALL-CAPS only sparingly for a short phrase if truly needed.',
+    '- Write URLs out in full as plain text. Keep valid emojis as real emoji characters.',
     brandVoice ? `Brand voice: ${brandVoice}` : '',
     knowledge?.brandVoiceNotes ? `Brand voice notes: ${knowledge.brandVoiceNotes}` : '',
   ];
@@ -195,6 +201,60 @@ export function knowledgeBlock(knowledge) {
   return lines.length > 1 ? lines.join('\n') : '';
 }
 
+// --- plain-text sanitizer ----------------------------------------------------
+// Facebook does not render Markdown: literal **bold**, *italic*, # headings
+// etc. appear as asterisks/symbols in the published post. Groq returns
+// Markdown despite instructions, so every generated caption is cleaned here
+// before QC/save/schedule, and again at publish time for legacy rows.
+// Idempotent. Preserves emojis, hashtags, numbered lists, URLs, ₦ amounts
+// and legitimate asterisks (e.g. "2*3", "5* rating").
+
+export function sanitizeCaptionText(value) {
+  let text = String(value ?? '').replace(/\r\n?/g, '\n');
+  if (!text) return '';
+  // Protect escaped literal characters (\*, \_, \#, \`) from stripping.
+  const ESCAPED = '\uE000';
+  text = text.replace(/\\([*_#`])/g, `${ESCAPED}$1`);
+  // Code fences: drop the fence lines, keep the content.
+  text = text.replace(/^[ \t]*```[^\n]*$/gm, '');
+  // Images ![alt](url) -> alt; links [text](url) -> text (url).
+  text = text.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, '$1');
+  text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)(?:\s+"[^"]*")?\)/g,
+    (m, label, url) => (label.trim() === url ? url : `${label} (${url})`));
+  // Line-level Markdown: horizontal rules, headings, blockquotes, bullets.
+  text = text
+    .replace(/^[ \t]*(?:-{3,}|\*{3,}|_{3,})[ \t]*$/gm, '')
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, '')
+    .replace(/^[ \t]*>[ \t]?/gm, '')
+    .replace(/^([ \t]*)[-*+][ \t]+/gm, '$1• ');
+  // Inline emphasis. Bold first, then italic; delimiters must hug text so
+  // spaced asterisks (multiplication, ratings) are left alone.
+  text = text
+    .replace(/\*\*\*([^\s*][^*]*?)\*\*\*/g, '$1')
+    .replace(/___([^\s_][^_]*?)___/g, '$1')
+    .replace(/\*\*([^\s*][^*]*?)\*\*/g, '$1')
+    .replace(/__([^\s_][^_]*?)__/g, '$1')
+    .replace(/~~([^\s~][^~]*?)~~/g, '$1')
+    .replace(/(?<![\w*])\*([^\s*][^*]*?[^\s*]|[^\s*])\*(?![\w*])/g, '$1')
+    .replace(/(?<![\w])_([^\s_][^_]*?[^\s_]|[^\s_])_(?![\w])/g, '$1')
+    .replace(/``([^`]+)``/g, '$1')
+    .replace(/`([^`\n]+)`/g, '$1');
+  // Stray emphasis artifacts: leftover ** / __ pairs and lone * at line
+  // edges. Single asterisks between digits/words (2*3, 5* rating) survive.
+  text = text
+    .replace(/\*\*/g, '')
+    .replace(/__/g, '')
+    .replace(/^[ \t]*\*[ \t]*$/gm, '')
+    .replace(/(\S)\*[ \t]*$/gm, (m, ch) => (/\d/.test(ch) ? m : ch))
+    .replace(/^[ \t]*\*(\S)/gm, '$1');
+  // Tidy whitespace: no trailing spaces, max one blank line between blocks.
+  text = text
+    .replace(/[ \t]+$/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return text.replace(new RegExp(`${ESCAPED}([*_#\`])`, 'g'), '$1');
+}
+
 // --- deterministic quality control -------------------------------------------
 
 const GENERIC_PHRASES = [
@@ -234,7 +294,7 @@ export function countEmojis(text) {
 export function evaluatePostQuality({ caption, format, recentTexts = [] } = {}) {
   const id = normalizeFormat(format);
   const target = CONTENT_FORMATS[id];
-  const text = String(caption || '').trim();
+  const text = sanitizeCaptionText(caption);
   const words = wordCount(text);
   const issues = [];
   let hardFail = false;
