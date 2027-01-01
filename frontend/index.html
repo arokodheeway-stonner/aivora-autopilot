@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AIVORA AUTOPILOT</title>
+<meta name="description" content="Private single-owner AI social media automation for your Facebook Page and Instagram professional account.">
+<meta name="theme-color" content="#159EAA">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23159EAA'/%3E%3Cstop offset='1' stop-color='%23E58B73'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Ctext x='32' y='44' font-family='Arial,sans-serif' font-size='34' font-weight='700' fill='%23FFF8F0' text-anchor='middle'%3EA%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="bg-orbs" aria-hidden="true"><span class="orb orb-teal"></span><span class="orb orb-coral"></span><span class="orb orb-gold"></span></div>
+
+<div id="shell" class="shell" hidden>
+  <aside class="sidebar glass" aria-label="Primary">
+    <a class="brand" href="#/dashboard">
+      <span class="brand-mark" aria-hidden="true">A</span>
+      <span class="brand-text"><strong>AIVORA</strong><small>AUTOPILOT</small></span>
+    </a>
+    <nav class="side-nav" id="sideNav">
+      <a href="#/dashboard" data-route="dashboard"><span class="nav-ico">⌂</span>Home</a>
+      <a href="#/create" data-route="create"><span class="nav-ico">✦</span>Create</a>
+      <a href="#/calendar" data-route="calendar"><span class="nav-ico">▦</span>Calendar</a>
+      <a href="#/approvals" data-route="approvals"><span class="nav-ico">✓</span>Approvals</a>
+      <a href="#/content" data-route="content"><span class="nav-ico">☰</span>Content</a>
+      <a href="#/media" data-route="media"><span class="nav-ico">▣</span>Media</a>
+      <a href="#/assistant" data-route="assistant"><span class="nav-ico">✧</span>Assistant</a>
+      <a href="#/analytics" data-route="analytics"><span class="nav-ico">↗</span>Analytics</a>
+      <a href="#/comments" data-route="comments"><span class="nav-ico">◐</span>Comments</a>
+      <a href="#/notifications" data-route="notifications"><span class="nav-ico">♪</span>Notifications</a>
+      <a href="#/accounts" data-route="accounts"><span class="nav-ico">◎</span>Accounts</a>
+      <a href="#/settings" data-route="settings"><span class="nav-ico">⚙</span>Settings</a>
+    </nav>
+    <div class="side-foot">
+      <p class="side-user" id="sideUser"></p>
+      <button type="button" class="btn btn-ghost btn-block" id="logoutBtnSide">Log out</button>
+    </div>
+  </aside>
+
+  <div class="main-wrap">
+    <header class="topbar glass">
+      <a class="brand brand-compact" href="#/dashboard">
+        <span class="brand-mark" aria-hidden="true">A</span>
+        <span class="brand-text"><strong>AIVORA</strong><small>AUTOPILOT</small></span>
+      </a>
+      <div class="topbar-actions">
+        <span id="autopilotPill" class="pill pill-muted" title="Autopilot status">Autopilot …</span>
+        <a class="icon-btn" href="#/notifications" aria-label="Notifications" title="Notifications">♪</a>
+        <a class="icon-btn" href="#/settings" aria-label="Settings" title="Settings">⚙</a>
+      </div>
+    </header>
+    <main id="app" class="app" tabindex="-1" aria-live="polite"></main>
+    <footer class="app-foot">AIVORA AUTOPILOT · Private owner dashboard · Routine educational posts may auto-publish; promotions, pricing and sensitive content always need your approval.</footer>
+  </div>
+
+  <nav class="bottom-nav glass" aria-label="Mobile">
+    <a href="#/dashboard" data-route="dashboard"><span class="nav-ico">⌂</span><small>Home</small></a>
+    <a href="#/create" data-route="create"><span class="nav-ico">✦</span><small>Create</small></a>
+    <a href="#/calendar" data-route="calendar"><span class="nav-ico">▦</span><small>Calendar</small></a>
+    <a href="#/approvals" data-route="approvals"><span class="nav-ico">✓</span><small>Approvals</small></a>
+    <a href="#/more" data-route="more"><span class="nav-ico">•••</span><small>More</small></a>
+  </nav>
+</div>
+
+<main id="authApp" class="auth-wrap" hidden></main>
+<div id="modalRoot"></div>
+<div id="toastRoot" class="toast-root" aria-live="assertive"></div>
+<noscript><p style="padding:2rem;text-align:center">AIVORA AUTOPILOT needs JavaScript enabled.</p></noscript>
+
+<script src="assets/js/config.js"></script>
+<script src="assets/js/api.js"></script>
+<script src="assets/js/app.js"></script>
+</body>
+</html>

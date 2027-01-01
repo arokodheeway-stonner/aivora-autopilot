@@ -1,0 +1,1303 @@
+/* AIVORA AUTOPILOT — single-owner SPA (hash routing, no build step).
+ * All data comes from the Worker API; nothing here invents statistics,
+ * posts, or AI output. Unavailable values are labelled as unavailable.
+ */
+(function () {
+  "use strict";
+  var API = window.AivoraAPI;
+  var appEl = document.getElementById("app");
+  var authEl = document.getElementById("authApp");
+  var shellEl = document.getElementById("shell");
+  var state = { timezone: "Africa/Lagos", settings: null, calMode: "month", calCursor: new Date(), analyticsDays: 7 };
+  var CATEGORIES = ["Educational", "AI Tips", "Filmmaking", "Storytelling", "Motivation", "Community", "Promotion", "Pricing / Offer", "Announcement", "Other"];
+  var TONES = ["Warm and encouraging", "Professional", "Playful", "Inspirational", "Direct and clear"];
+  var TIMEZONES = ["Africa/Lagos", "Africa/Accra", "Africa/Nairobi", "Africa/Johannesburg", "Europe/London", "Europe/Paris", "America/New_York", "America/Chicago", "America/Los_Angeles", "Asia/Dubai", "Asia/Kolkata", "UTC"];
+
+  /* ---------- helpers ---------- */
+  function esc(v) {
+    return String(v === null || v === undefined ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function safeUrl(v) {
+    var s = String(v || "").trim();
+    return /^https?:\/\//i.test(s) ? s : "";
+  }
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function toast(msg, kind) {
+    var root = document.getElementById("toastRoot");
+    var el = document.createElement("div");
+    el.className = "toast" + (kind ? " toast-" + kind : "");
+    el.textContent = msg;
+    root.appendChild(el);
+    setTimeout(function () { el.remove(); }, 5200);
+  }
+  function errMsg(e) { return (e && e.message) || "Something went wrong. Please try again."; }
+  function loading(label) {
+    return '<div class="card state"><div class="spinner" aria-hidden="true"></div><p class="muted">' + esc(label || "Loading…") + "</p></div>";
+  }
+  function emptyState(icon, title, body, actionHtml) {
+    return '<div class="card state"><span class="state-ico" aria-hidden="true">' + esc(icon) + "</span><h2>" + esc(title) +
+      '</h2><p class="muted">' + esc(body) + "</p>" + (actionHtml || "") + "</div>";
+  }
+  function errorState(e, retryRoute) {
+    var extra = "";
+    if (e && e.error === "ai_not_configured") {
+      extra = '<p><a class="btn btn-primary btn-sm" href="#/settings">Configure AI provider in Settings</a></p>';
+    } else if (API.isPlaceholder() || (e && e.status === 0)) {
+      extra = '<p class="small">API URL in use: <code>' + esc(API.getBase() || "(none)") + '</code></p>' +
+        '<p><a class="btn btn-primary btn-sm" href="#/settings">Set API URL in Settings</a></p>';
+    }
+    return '<div class="card state"><span class="state-ico" aria-hidden="true">⚠</span><h2>Could not load this</h2>' +
+      '<p class="muted">' + esc(errMsg(e)) + "</p>" + extra +
+      (retryRoute ? '<p><button type="button" class="btn btn-ghost btn-sm" data-retry="' + esc(retryRoute) + '">Try again</button></p>' : "") + "</div>";
+  }
+  function bindRetry(root) {
+    $all("[data-retry]", root).forEach(function (b) {
+      b.addEventListener("click", function () { render(); });
+    });
+  }
+  function fmtDate(v) {
+    if (!v) return "—";
+    var d = new Date(v);
+    if (isNaN(d.getTime())) return esc(v);
+    try {
+      return new Intl.DateTimeFormat("en-GB", { timeZone: state.timezone || "Africa/Lagos",
+        day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }).format(d);
+    } catch (e) { return d.toLocaleString(); }
+  }
+  function fmtNum(v) {
+    if (v === null || v === undefined || v === "") return null;
+    var n = Number(v);
+    return isNaN(n) ? null : n.toLocaleString("en-GB");
+  }
+  function asArray(v) {
+    if (Array.isArray(v)) return v;
+    if (v && Array.isArray(v.items)) return v.items;
+    if (v && Array.isArray(v.data)) return v.data;
+    if (v && Array.isArray(v.results)) return v.results;
+    return [];
+  }
+  function statusBadge(status) {
+    var s = String(status || "draft").toLowerCase().replace(/[\s-]+/g, "_");
+    return '<span class="badge st-' + esc(s) + '">' + esc(s.replace(/_/g, " ")) + "</span>";
+  }
+  function platformLabel(platforms) {
+    var list = Array.isArray(platforms) ? platforms : (platforms ? [platforms] : []);
+    var names = list.map(function (p) {
+      p = String(p).toLowerCase();
+      if (p === "facebook" || p === "fb") return "Facebook";
+      if (p === "instagram" || p === "ig") return "Instagram";
+      return p;
+    });
+    return names.length ? names.join(" + ") : "No platform set";
+  }
+  function pageHead(eyebrow, title, sub, actionsHtml) {
+    return '<div class="row-between mb"><div><p class="eyebrow">' + esc(eyebrow) + "</p><h1>" + esc(title) + "</h1>" +
+      (sub ? '<p class="muted">' + esc(sub) + "</p>" : "") + "</div>" +
+      (actionsHtml ? '<div class="row">' + actionsHtml + "</div>" : "") + "</div>";
+  }
+  function busy(btn, on, label) {
+    if (!btn) return;
+    if (on) { btn.dataset.label = btn.textContent; btn.disabled = true; btn.textContent = label || "Working…"; }
+    else { btn.disabled = false; if (btn.dataset.label) btn.textContent = btn.dataset.label; }
+  }
+  function confirmAction(message) { return window.confirm(message); }
+  function openModal(html) {
+    var root = document.getElementById("modalRoot");
+    root.innerHTML = '<div class="modal-backdrop" data-close><div class="modal" role="dialog" aria-modal="true">' + html + "</div></div>";
+    $(".modal-backdrop", root).addEventListener("click", function (e) {
+      if (e.target.hasAttribute("data-close")) closeModal();
+    });
+    $all("[data-close-btn]", root).forEach(function (b) { b.addEventListener("click", closeModal); });
+  }
+  function closeModal() { document.getElementById("modalRoot").innerHTML = ""; }
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeModal(); });
+
+  /* Content card, shared by dashboard / content / approvals / calendar. */
+  function contentCard(item, opts) {
+    opts = opts || {};
+    var img = safeUrl(item.imageUrl);
+    var when = item.scheduledAt ? "Scheduled " + fmtDate(item.scheduledAt)
+      : item.publishedAt ? "Published " + fmtDate(item.publishedAt)
+      : "Created " + fmtDate(item.createdAt);
+    var thumb = img ? '<img class="thumb" src="' + esc(img) + '" alt="" loading="lazy">'
+      : '<span class="thumb thumb-placeholder" aria-hidden="true">✦</span>';
+    var classification = item.classification
+      ? '<p class="small"><span class="pill ' + (/approval|sensitive|promo|pric/i.test(item.classification) ? "pill-warn" : "pill-teal") + '">' +
+        esc(item.classification) + "</span>" +
+        (item.classificationReason ? ' <span class="muted">' + esc(item.classificationReason) + "</span>" : "") + "</p>" : "";
+    var actions = opts.actions === false ? "" :
+      '<div class="row mt">' +
+      '<button type="button" class="btn btn-ghost btn-sm" data-act="preview" data-id="' + esc(item.id) + '">Preview</button>' +
+      '<a class="btn btn-ghost btn-sm" href="#/create?id=' + encodeURIComponent(item.id) + '">Edit</a>' +
+      (opts.approval ? '<button type="button" class="btn btn-primary btn-sm" data-act="approve" data-id="' + esc(item.id) + '">Approve</button>' +
+        '<button type="button" class="btn btn-danger btn-sm" data-act="reject" data-id="' + esc(item.id) + '">Reject</button>' : "") +
+      '<button type="button" class="btn btn-gold btn-sm" data-act="publish-now" data-id="' + esc(item.id) + '">Publish now</button>' +
+      '<button type="button" class="btn btn-ghost btn-sm" data-act="schedule" data-id="' + esc(item.id) + '">Schedule</button>' +
+      '<button type="button" class="btn btn-danger btn-sm" data-act="cancel" data-id="' + esc(item.id) + '">Cancel</button></div>';
+    return '<article class="card list-item">' + thumb + '<div class="item-main">' +
+      '<div class="row-between"><span class="item-title">' + esc(item.title || item.topic || "Untitled post") + "</span>" + statusBadge(item.status) + "</div>" +
+      '<p class="small muted">' + esc(platformLabel(item.platforms)) + (item.category ? " · " + esc(item.category) : "") + " · " + esc(when) + "</p>" +
+      (item.caption ? '<p class="caption-preview clamp">' + esc(item.caption) + "</p>" : "") +
+      (item.hashtags ? '<p class="small" style="color:var(--teal-dark)">' + esc(Array.isArray(item.hashtags) ? item.hashtags.join(" ") : item.hashtags) + "</p>" : "") +
+      classification +
+      (item.error ? '<div class="alert alert-error">' + esc(item.error) + "</div>" : "") +
+      actions + "</div></article>";
+  }
+
+  function bindContentActions(root, itemsById, refresh) {
+    $all("[data-act]", root).forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        var id = btn.getAttribute("data-id");
+        var act = btn.getAttribute("data-act");
+        var item = itemsById[id] || { id: id };
+        try {
+          if (act === "preview") { previewContent(item, refresh); return; }
+          if (act === "schedule") { scheduleModal(item, refresh); return; }
+          if (act === "publish-now" && !confirmAction("Publish this post now to " + platformLabel(item.platforms) + "?")) return;
+          if (act === "reject" && !confirmAction("Reject this post? It will not be published.")) return;
+          if (act === "cancel" && !confirmAction("Cancel this post?")) return;
+          busy(btn, true);
+          await API.post("/api/content/" + encodeURIComponent(id) + "/" + act, {});
+          toast(act === "approve" ? "Approved." : act === "publish-now" ? "Publishing requested." :
+            act === "reject" ? "Rejected." : "Cancelled.", "ok");
+          closeModal();
+          if (refresh) refresh(); else render();
+        } catch (e) { toast(errMsg(e), "error"); busy(btn, false); }
+      });
+    });
+  }
+  function previewContent(item, refresh) {
+    var img = safeUrl(item.imageUrl), vid = safeUrl(item.videoUrl);
+    openModal(
+      '<div class="row-between"><h2>' + esc(item.title || item.topic || "Post preview") + "</h2>" + statusBadge(item.status) + "</div>" +
+      '<p class="small muted">' + esc(platformLabel(item.platforms)) + (item.category ? " · " + esc(item.category) : "") + "</p>" +
+      (img ? '<img class="preview" src="' + esc(img) + '" alt="Post image">' : "") +
+      (vid ? '<p><a href="' + esc(vid) + '" target="_blank" rel="noopener noreferrer">Open attached video ↗</a></p>' : "") +
+      '<p class="caption-preview mt">' + esc(item.caption || "(No caption yet)") + "</p>" +
+      (item.hashtags ? '<p style="color:var(--teal-dark)">' + esc(Array.isArray(item.hashtags) ? item.hashtags.join(" ") : item.hashtags) + "</p>" : "") +
+      (item.classification ? '<p class="small"><strong>Classification:</strong> ' + esc(item.classification) +
+        (item.classificationReason ? " — " + esc(item.classificationReason) : "") + "</p>" : "") +
+      '<p class="small muted">Created ' + esc(fmtDate(item.createdAt)) +
+        (item.scheduledAt ? " · Scheduled " + esc(fmtDate(item.scheduledAt)) : "") +
+        (item.publishedAt ? " · Published " + esc(fmtDate(item.publishedAt)) : "") + "</p>" +
+      (item.error ? '<div class="alert alert-error">' + esc(item.error) + "</div>" : "") +
+      '<div class="row mt"><a class="btn btn-ghost btn-sm" href="#/create?id=' + encodeURIComponent(item.id) + '" data-close-btn>Edit</a>' +
+      '<button type="button" class="btn btn-primary btn-sm" data-act="approve" data-id="' + esc(item.id) + '">Approve</button>' +
+      '<button type="button" class="btn btn-gold btn-sm" data-act="publish-now" data-id="' + esc(item.id) + '">Publish now</button>' +
+      '<button type="button" class="btn btn-ghost btn-sm" data-act="schedule" data-id="' + esc(item.id) + '">Schedule</button>' +
+      '<button type="button" class="btn btn-danger btn-sm" data-act="reject" data-id="' + esc(item.id) + '">Reject</button>' +
+      '<button type="button" class="btn btn-ghost btn-sm" data-close-btn>Close</button></div>'
+    );
+    var byId = {}; byId[item.id] = item;
+    bindContentActions(document.getElementById("modalRoot"), byId, refresh);
+    $all("[data-close-btn]", document.getElementById("modalRoot")).forEach(function (b) {
+      b.addEventListener("click", closeModal);
+    });
+  }
+  function scheduleModal(item, refresh) {
+    openModal('<h2>Schedule post</h2><p class="muted small">' + esc(item.title || item.topic || "") +
+      "</p><label for=\"schedAt\">Date &amp; time (" + esc(state.timezone) + ')</label>' +
+      '<input type="datetime-local" id="schedAt">' +
+      '<div class="row mt"><button type="button" class="btn btn-primary" id="schedSave">Schedule</button>' +
+      '<button type="button" class="btn btn-ghost" data-close-btn>Cancel</button></div>');
+    $("[data-close-btn]").addEventListener("click", closeModal);
+    $("#schedSave").addEventListener("click", async function () {
+      var val = $("#schedAt").value;
+      if (!val) { toast("Choose a date and time first.", "error"); return; }
+      var btn = this; busy(btn, true, "Scheduling…");
+      try {
+        await API.post("/api/content/" + encodeURIComponent(item.id) + "/schedule",
+          { scheduledAt: new Date(val).toISOString() });
+        toast("Scheduled for " + fmtDate(new Date(val).toISOString()) + ".", "ok");
+        closeModal(); if (refresh) refresh(); else render();
+      } catch (e) { toast(errMsg(e), "error"); busy(btn, false); }
+    });
+  }
+
+  /* ---------- auth views ---------- */
+  function apiUrlField() {
+    return '<label for="apiUrl">Worker API URL</label>' +
+      '<input id="apiUrl" type="url" inputmode="url" placeholder="https://aivora-autopilot.your-subdomain.workers.dev" value="' + esc(API.getBase()) + '">' +
+      '<p class="field-hint">Stored only in this browser (localStorage). Leave as-is if config.js already has your real Worker URL.' +
+      (API.isPlaceholder() ? ' <strong>The current value is still the placeholder — replace YOUR-SUBDOMAIN with your deployed Worker subdomain.</strong>' : "") + "</p>";
+  }
+  function saveApiUrlFromField() {
+    var field = $("#apiUrl");
+    if (field) API.setBase(field.value);
+  }
+  function showAuth(html) {
+    shellEl.hidden = true; authEl.hidden = false; authEl.innerHTML = html;
+  }
+  function authCard(inner) {
+    return '<section class="card auth-card"><a class="brand" href="#/login"><span class="brand-mark" aria-hidden="true">A</span>' +
+      '<span class="brand-text"><strong>AIVORA</strong><small>AUTOPILOT</small></span></a>' + inner + "</section>";
+  }
+  function viewLogin(notice) {
+    showAuth(authCard(
+      '<p class="eyebrow">Welcome back</p><h1>Owner login</h1>' +
+      '<p class="muted">Your private dashboard for Facebook + Instagram automation.</p>' +
+      (notice ? '<div class="alert alert-warn">' + esc(notice) + "</div>" : "") +
+      '<form id="loginForm"><label for="username">Username</label><input id="username" autocomplete="username" required>' +
+      '<label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required>' +
+      apiUrlField() +
+      '<p class="mt"><button type="submit" class="btn btn-primary btn-block" id="loginBtn">Log in</button></p></form>' +
+      '<p class="small muted">First time here? If setup has not been done yet, you will be taken to owner setup automatically.</p>'
+    ));
+    $("#loginForm").addEventListener("submit", async function (e) {
+      e.preventDefault(); saveApiUrlFromField();
+      var btn = $("#loginBtn"); busy(btn, true, "Logging in…");
+      try {
+        var res = await API.post("/api/auth/login", { username: $("#username").value.trim(), password: $("#password").value });
+        API.setSession(res.token, res.csrfToken, res.username || $("#username").value.trim());
+        toast("Welcome back.", "ok");
+        location.hash = "#/dashboard"; render();
+      } catch (err) { toast(errMsg(err), "error"); busy(btn, false); }
+    });
+  }
+  function viewSetup(notice) {
+    showAuth(authCard(
+      '<p class="eyebrow">First-time setup</p><h1>Create owner account</h1>' +
+      '<p class="muted">This is a private, single-owner platform. Use the setup token you configured as a Worker secret, then choose your username and a strong password.</p>' +
+      (notice ? '<div class="alert alert-warn">' + esc(notice) + "</div>" : "") +
+      '<form id="setupForm"><label for="setupToken">Setup token</label><input id="setupToken" type="password" autocomplete="off" required>' +
+      '<label for="username">Username</label><input id="username" autocomplete="username" required>' +
+      '<label for="password">Password</label><input id="password" type="password" autocomplete="new-password" minlength="8" required>' +
+      '<p class="field-hint">At least 8 characters. Never share it — it is sent only to your own Worker.</p>' +
+      apiUrlField() +
+      '<p class="mt"><button type="submit" class="btn btn-coral btn-block" id="setupBtn">Create owner account</button></p></form>'
+    ));
+    $("#setupForm").addEventListener("submit", async function (e) {
+      e.preventDefault(); saveApiUrlFromField();
+      var btn = $("#setupBtn"); busy(btn, true, "Creating…");
+      try {
+        var username = $("#username").value.trim(), password = $("#password").value;
+        var res = await API.post("/api/auth/setup", { setupToken: $("#setupToken").value, username: username, password: password });
+        if (res && res.token) {
+          API.setSession(res.token, res.csrfToken, res.username || username);
+          toast("Owner account created. Welcome to AIVORA AUTOPILOT.", "ok");
+          location.hash = "#/dashboard"; render();
+        } else {
+          var login = await API.post("/api/auth/login", { username: username, password: password });
+          API.setSession(login.token, login.csrfToken, login.username || username);
+          toast("Owner account created. Welcome to AIVORA AUTOPILOT.", "ok");
+          location.hash = "#/dashboard"; render();
+        }
+      } catch (err) { toast(errMsg(err), "error"); busy(btn, false); }
+    });
+  }
+  async function doLogout() {
+    try { await API.post("/api/auth/logout", {}); } catch (e) { /* session may already be gone */ }
+    API.clearSession();
+    location.hash = "#/login";
+    viewLogin("You have been logged out.");
+  }
+
+  /* ---------- dashboard ---------- */
+  function accountPill(a) {
+    var name = a.name || a.pageName || a.username || "";
+    var platform = platformLabel([a.platform]);
+    if (a.connected) {
+      return '<div class="switch-row"><div><strong>' + esc(platform) + "</strong>" +
+        (name ? ' <span class="muted">· ' + esc(name) + "</span>" : "") +
+        (a.expiresAt ? '<p class="small muted">Access expires ' + esc(fmtDate(a.expiresAt)) + "</p>" : "") +
+        '</div><span class="pill pill-ok">Connected</span></div>';
+    }
+    return '<div class="switch-row"><div><strong>' + esc(platform) + '</strong><p class="small muted">Not connected yet.</p></div>' +
+      '<a class="btn btn-primary btn-sm" href="#/accounts">Connect</a></div>';
+  }
+  async function viewDashboard() {
+    appEl.innerHTML = pageHead("Home", "Dashboard", "") + loading("Loading your dashboard…");
+    try {
+      var d = await API.get("/api/dashboard");
+      var ap = d.autopilot || {};
+      var counts = d.counts || {};
+      var accounts = asArray(d.accounts);
+      var fb = accounts.filter(function (a) { return /facebook|fb/i.test(a.platform || ""); })[0] || { platform: "facebook", connected: false };
+      var ig = accounts.filter(function (a) { return /instagram|ig/i.test(a.platform || ""); })[0] || { platform: "instagram", connected: false };
+      var paused = !!ap.paused, enabled = ap.enabled !== false;
+      updateAutopilotPill(ap);
+      function stat(label, value, href) {
+        var n = fmtNum(value);
+        return '<a class="card" href="' + href + '" style="color:inherit"><p class="stat-label">' + esc(label) + '</p>' +
+          '<p class="stat-num">' + (n === null ? "—" : esc(n)) + "</p>" +
+          (n === null ? '<p class="small muted">Unavailable</p>' : "") + "</a>";
+      }
+      var recent = asArray(d.recentActivity);
+      var upcoming = asArray(d.upcoming);
+      appEl.innerHTML =
+        '<section class="hero mb"><p class="eyebrow">AIVORA AUTOPILOT</p>' +
+        "<h1>Welcome" + (API.username() ? ", " + esc(API.username()) : "") + "</h1>" +
+        "<p>" + (!enabled ? "Autopilot is switched off. Turn it on in Settings when you are ready."
+          : paused ? "Autopilot is paused — nothing will publish automatically until you resume."
+          : "Autopilot is on. Routine educational posts can publish automatically; promotions, pricing and sensitive content will always wait for your approval.") + "</p>" +
+        '<div class="row mt"><span class="pill ' + (!enabled ? "pill-bad" : paused ? "pill-warn" : "pill-ok") + '">' +
+          (!enabled ? "Autopilot off" : paused ? "Autopilot paused" : "Autopilot active") + "</span>" +
+          '<button type="button" class="btn btn-gold btn-sm" id="pauseResumeBtn">' + (paused ? "Resume autopilot" : "Pause autopilot") + "</button></div></section>" +
+        '<div class="grid grid-4 mb">' +
+          stat("Published today", counts.publishedToday, "#/content") +
+          stat("Pending approval", counts.pendingApproval, "#/approvals") +
+          stat("Scheduled", counts.scheduled, "#/calendar") +
+          stat("Failed", counts.failed, "#/content") +
+        "</div>" +
+        '<div class="grid grid-2 mb"><section class="card"><h2>Connected accounts</h2>' + accountPill(fb) + accountPill(ig) +
+          '<p class="mt"><a class="btn btn-ghost btn-sm" href="#/accounts">Manage accounts</a></p></section>' +
+        '<section class="card"><h2>Quick actions</h2><div class="row">' +
+          '<a class="btn btn-primary" href="#/create">✦ Create content</a>' +
+          '<a class="btn btn-coral" href="#/assistant">✧ AI Assistant</a>' +
+          '<a class="btn btn-ghost" href="#/calendar">▦ Calendar</a>' +
+          '<a class="btn btn-ghost" href="#/approvals">✓ Approvals</a>' +
+          '<a class="btn btn-ghost" href="#/analytics">↗ Analytics</a>' +
+          '<button type="button" class="btn btn-gold" id="pauseBtn2">' + (paused ? "Resume" : "Pause") + "</button>" +
+        '</div><p class="small muted mt">Total published (all time): ' +
+          (fmtNum(counts.totalPublished) === null ? "unavailable" : esc(fmtNum(counts.totalPublished))) + "</p></section></div>" +
+        '<div class="grid grid-2"><section><h2>Upcoming</h2><div class="list">' +
+          (upcoming.length ? upcoming.map(function (i) { return contentCard(i, { actions: false }); }).join("")
+            : emptyState("▦", "Nothing scheduled", "Scheduled posts will appear here.", '<p class="mt"><a class="btn btn-primary btn-sm" href="#/create">Create content</a></p>')) +
+        '</div></section><section><h2>Recent activity</h2><div class="list">' +
+          (recent.length ? recent.map(function (r) {
+              if (r && (r.caption !== undefined || r.status !== undefined)) return contentCard(r, { actions: false });
+              return '<article class="card"><p>' + esc(r.message || r.title || r.type || "Activity") + '</p><p class="small muted">' + esc(fmtDate(r.createdAt || r.at)) + "</p></article>";
+            }).join("")
+            : emptyState("◐", "No activity yet", "Publishing and approval activity will appear here once Autopilot starts working.")) +
+        "</div></section></div>";
+      function togglePause() {
+        return async function () {
+          var btn = this; busy(btn, true);
+          try {
+            await API.post(paused ? "/api/autopilot/resume" : "/api/autopilot/pause", {});
+            toast(paused ? "Autopilot resumed." : "Autopilot paused.", "ok"); render();
+          } catch (e) { toast(errMsg(e), "error"); busy(btn, false); }
+        };
+      }
+      $("#pauseResumeBtn").addEventListener("click", togglePause());
+      $("#pauseBtn2").addEventListener("click", togglePause());
+    } catch (e) { appEl.innerHTML = pageHead("Home", "Dashboard", "") + errorState(e, "dashboard"); bindRetry(appEl); }
+  }
+  function updateAutopilotPill(ap) {
+    var pill = document.getElementById("autopilotPill");
+    if (!pill || !ap) return;
+    if (ap.enabled === false) { pill.textContent = "Autopilot off"; pill.className = "pill pill-bad"; }
+    else if (ap.paused) { pill.textContent = "Autopilot paused"; pill.className = "pill pill-warn"; }
+    else { pill.textContent = "Autopilot active"; pill.className = "pill pill-ok"; }
+  }
+
+  /* ---------- create / edit content ---------- */
+  async function viewCreate(params) {
+    var editId = params.get("id");
+    appEl.innerHTML = pageHead("Create", editId ? "Edit content" : "Create content",
+      "Generate with AI, edit everything yourself, then save, submit for approval, or schedule.") + loading(editId ? "Loading post…" : "Preparing editor…");
+    var existing = null, categories = CATEGORIES.slice();
+    try {
+      if (state.settings && asArray(state.settings.categories).length) {
+        categories = asArray(state.settings.categories).map(function (c) { return c.name || c.id; }).filter(Boolean);
+      }
+      if (editId) existing = await API.get("/api/content/" + encodeURIComponent(editId));
+    } catch (e) {
+      if (editId) { appEl.innerHTML = pageHead("Create", "Edit content", "") + errorState(e, "create"); bindRetry(appEl); return; }
+    }
+    var item = existing || {};
+    var platforms = Array.isArray(item.platforms) ? item.platforms.map(function (p) { return String(p).toLowerCase(); }) : ["facebook", "instagram"];
+    function checked(names) { return platforms.some(function (p) { return names.indexOf(p) !== -1; }) ? " checked" : ""; }
+    appEl.innerHTML = pageHead("Create", editId ? "Edit content" : "Create content",
+      "Promotions, pricing and sensitive posts are always held for your approval — Autopilot never bypasses that.") +
+      '<div id="createAlert"></div><section class="card">' +
+      '<label for="topic">Topic</label><input id="topic" placeholder="e.g. How consistent characters make AI stories believable" value="' + esc(item.topic || "") + '">' +
+      '<div class="grid grid-3"><div><label for="category">Category</label><select id="category">' +
+        categories.map(function (c) { return '<option' + (c === item.category ? " selected" : "") + ">" + esc(c) + "</option>"; }).join("") + "</select></div>" +
+      '<div><label>Platforms</label><div class="check-row">' +
+        '<label><input type="checkbox" id="platFb"' + checked(["facebook", "fb"]) + "> Facebook</label>" +
+        '<label><input type="checkbox" id="platIg"' + checked(["instagram", "ig"]) + "> Instagram</label></div>" +
+        '<p class="field-hint">Tick both to post to Facebook + Instagram.</p></div>' +
+      '<div><label for="tone">Tone</label><select id="tone">' + TONES.map(function (t) { return "<option>" + esc(t) + "</option>"; }).join("") + "</select></div></div>" +
+      '<div class="row mt"><button type="button" class="btn btn-coral" id="generateBtn">✦ Generate with AI</button>' +
+      '<button type="button" class="btn btn-ghost" id="regenBtn" hidden>↻ Regenerate</button></div>' +
+      '<div id="repetition"></div>' +
+      '<label for="title">Title</label><input id="title" placeholder="Post title" value="' + esc(item.title || "") + '">' +
+      '<label for="caption">Caption</label><textarea id="caption" rows="7" placeholder="Write your caption, or generate one above and edit it here.">' + esc(item.caption || "") + "</textarea>" +
+      '<label for="hashtags">Hashtags</label><input id="hashtags" placeholder="#AivoraTales #AICreator" value="' + esc(Array.isArray(item.hashtags) ? item.hashtags.join(" ") : (item.hashtags || "")) + '">' +
+      '<div class="grid grid-2"><div><label for="imageUrl">Image URL (public)</label><input id="imageUrl" type="url" placeholder="https://…" value="' + esc(item.imageUrl || "") + '">' +
+      '<p class="field-hint">Or register media first in the <a href="#/media">Media library</a> and paste its public URL.</p><div id="imgPreview"></div></div>' +
+      '<div><label for="videoUrl">Video URL (public, optional)</label><input id="videoUrl" type="url" placeholder="https://…" value="' + esc(item.videoUrl || "") + '"></div></div>' +
+      '<label for="scheduleAt">Schedule for (optional, ' + esc(state.timezone) + ')</label><input id="scheduleAt" type="datetime-local">' +
+      '<div class="row mt"><button type="button" class="btn btn-ghost" id="saveDraftBtn">Save draft</button>' +
+      '<button type="button" class="btn btn-primary" id="submitBtn">Submit for approval</button>' +
+      '<button type="button" class="btn btn-gold" id="scheduleBtn">Schedule</button>' +
+      (editId ? '<button type="button" class="btn btn-danger" id="deleteBtn">Delete</button>' : "") + "</div>" +
+      '<p class="field-hint">Saving never publishes. “Submit for approval” sends it to your Approvals queue; classification (auto vs approval) is decided by the Worker and shown on the post.</p></section>';
+
+    function selectedPlatforms() {
+      var out = [];
+      if ($("#platFb").checked) out.push("facebook");
+      if ($("#platIg").checked) out.push("instagram");
+      return out;
+    }
+    function payload() {
+      return {
+        title: $("#title").value.trim(), topic: $("#topic").value.trim(),
+        category: $("#category").value, platforms: selectedPlatforms(),
+        caption: $("#caption").value, hashtags: $("#hashtags").value.trim(),
+        imageUrl: $("#imageUrl").value.trim(), videoUrl: $("#videoUrl").value.trim()
+      };
+    }
+    function showImagePreview() {
+      var url = safeUrl($("#imageUrl").value);
+      $("#imgPreview").innerHTML = url ? '<img src="' + esc(url) + '" alt="Image preview" style="width:100%;max-height:220px;object-fit:cover;border-radius:14px;margin-top:.6rem">' : "";
+    }
+    $("#imageUrl").addEventListener("input", showImagePreview); showImagePreview();
+
+    async function generate(btn) {
+      var topic = $("#topic").value.trim();
+      if (!topic) { toast("Enter a topic first.", "error"); $("#topic").focus(); return; }
+      if (!selectedPlatforms().length) { toast("Choose at least one platform.", "error"); return; }
+      busy(btn, true, "Generating…");
+      $("#createAlert").innerHTML = "";
+      try {
+        var res = await API.post("/api/ai/generate", {
+          topic: topic, category: $("#category").value, platforms: selectedPlatforms(), tone: $("#tone").value
+        });
+        if (res.title) $("#title").value = res.title;
+        if (res.caption) $("#caption").value = res.caption;
+        if (res.hashtags) $("#hashtags").value = Array.isArray(res.hashtags) ? res.hashtags.join(" ") : res.hashtags;
+        $("#regenBtn").hidden = false;
+        var rep = res.repetition || {};
+        var similar = asArray(rep.similar);
+        $("#repetition").innerHTML = (rep.warning || similar.length)
+          ? '<div class="alert alert-warn"><strong>Repetition check:</strong> ' + esc(rep.warning || "This looks similar to recent content.") +
+            (similar.length ? "<ul>" + similar.map(function (s) {
+              return "<li>" + esc(typeof s === "string" ? s : (s.title || s.topic || s.caption || "Similar post")) +
+                (s && s.publishedAt ? " · " + esc(fmtDate(s.publishedAt)) : "") + "</li>";
+            }).join("") + "</ul>" : "") + "</div>"
+          : '<div class="alert alert-ok">Repetition check: no similar recent content reported.</div>';
+        toast("Draft generated — review and edit before saving.", "ok");
+      } catch (e) {
+        if (e.error === "ai_not_configured" || e.status === 503) {
+          $("#createAlert").innerHTML = '<div class="alert alert-warn"><strong>AI is not configured yet.</strong> ' +
+            esc(errMsg(e)) + ' <a href="#/settings">Add your AI provider in Settings</a> — or write the caption yourself below; saving, approval and scheduling still work.</div>';
+        } else { $("#createAlert").innerHTML = '<div class="alert alert-error">' + esc(errMsg(e)) + "</div>"; }
+      } finally { busy(btn, false); }
+    }
+    $("#generateBtn").addEventListener("click", function () { generate(this); });
+    $("#regenBtn").addEventListener("click", function () { generate(this); });
+
+    async function save(btn) {
+      if (!selectedPlatforms().length) { toast("Choose at least one platform.", "error"); return null; }
+      if (!$("#caption").value.trim() && !$("#topic").value.trim()) { toast("Add a topic or caption first.", "error"); return null; }
+      busy(btn, true, "Saving…");
+      try {
+        var saved = editId
+          ? await API.put("/api/content/" + encodeURIComponent(editId), payload())
+          : await API.post("/api/content", payload());
+        return saved && saved.id ? saved : (saved && saved.content) || { id: editId };
+      } catch (e) { toast(errMsg(e), "error"); return null; }
+      finally { busy(btn, false); }
+    }
+    $("#saveDraftBtn").addEventListener("click", async function () {
+      var saved = await save(this);
+      if (saved) { toast("Draft saved.", "ok"); location.hash = "#/content"; }
+    });
+    $("#submitBtn").addEventListener("click", async function () {
+      var saved = await save(this);
+      if (!saved || !saved.id) { if (saved) toast("Saved, but no post id was returned to submit.", "error"); return; }
+      try {
+        await API.post("/api/content/" + encodeURIComponent(saved.id) + "/submit", {});
+        toast("Submitted — find it in Approvals.", "ok"); location.hash = "#/approvals";
+      } catch (e) { toast(errMsg(e), "error"); }
+    });
+    $("#scheduleBtn").addEventListener("click", async function () {
+      var when = $("#scheduleAt").value;
+      if (!when) { toast("Choose a schedule date and time first.", "error"); $("#scheduleAt").focus(); return; }
+      var saved = await save(this);
+      if (!saved || !saved.id) { if (saved) toast("Saved, but no post id was returned to schedule.", "error"); return; }
+      try {
+        await API.post("/api/content/" + encodeURIComponent(saved.id) + "/schedule",
+          { scheduledAt: new Date(when).toISOString() });
+        toast("Scheduled for " + fmtDate(new Date(when).toISOString()) + ".", "ok"); location.hash = "#/calendar";
+      } catch (e) { toast(errMsg(e), "error"); }
+    });
+    var del = $("#deleteBtn");
+    if (del) del.addEventListener("click", async function () {
+      if (!confirmAction("Delete this post permanently?")) return;
+      try { await API.del("/api/content/" + encodeURIComponent(editId)); toast("Deleted.", "ok"); location.hash = "#/content"; }
+      catch (e) { toast(errMsg(e), "error"); }
+    });
+  }
+
+  /* ---------- content list + approvals ---------- */
+  async function fetchContent() {
+    var res = await API.get("/api/content");
+    return asArray(res.content || res);
+  }
+  async function viewContent() {
+    appEl.innerHTML = pageHead("Content", "All content", "", '<a class="btn btn-primary" href="#/create">✦ Create</a>') + loading("Loading content…");
+    try {
+      var items = await fetchContent();
+      var filters = ["all", "draft", "pending_approval", "scheduled", "published", "failed", "cancelled"];
+      appEl.innerHTML = pageHead("Content", "All content", items.length + " post(s) returned by the API.",
+        '<a class="btn btn-primary" href="#/create">✦ Create</a>') +
+        '<div class="tabs" role="tablist">' + filters.map(function (f, i) {
+          return '<button type="button" class="tab' + (i === 0 ? " active" : "") + '" data-filter="' + f + '">' +
+            esc(f === "all" ? "All" : f.replace(/_/g, " ")) + "</button>";
+        }).join("") + '</div><div class="list" id="contentList"></div>';
+      function draw(filter) {
+        var shown = filter === "all" ? items : items.filter(function (i) {
+          return String(i.status || "").toLowerCase().replace(/[\s-]+/g, "_") === filter;
+        });
+        var list = $("#contentList");
+        list.innerHTML = shown.length ? shown.map(function (i) { return contentCard(i); }).join("")
+          : emptyState("☰", "Nothing here", filter === "all" ? "No content yet. Create your first post." : "No posts with this status.",
+              '<p class="mt"><a class="btn btn-primary btn-sm" href="#/create">Create content</a></p>');
+        var byId = {}; shown.forEach(function (i) { byId[i.id] = i; });
+        bindContentActions(list, byId, viewContent);
+      }
+      $all("[data-filter]").forEach(function (tab) {
+        tab.addEventListener("click", function () {
+          $all("[data-filter]").forEach(function (t) { t.classList.remove("active"); });
+          tab.classList.add("active"); draw(tab.getAttribute("data-filter"));
+        });
+      });
+      draw("all");
+    } catch (e) { appEl.innerHTML = pageHead("Content", "All content", "") + errorState(e, "content"); bindRetry(appEl); }
+  }
+  async function viewApprovals() {
+    appEl.innerHTML = pageHead("Approvals", "Approval queue",
+      "Promotions, pricing and sensitive content always wait here. Nothing in this queue publishes without you.") + loading("Loading approval queue…");
+    try {
+      var items = (await fetchContent()).filter(function (i) {
+        return /pending|awaiting|approval/i.test(String(i.status || ""));
+      });
+      appEl.innerHTML = pageHead("Approvals", "Approval queue",
+        "Promotions, pricing and sensitive content always wait here. Nothing in this queue publishes without you.") +
+        (items.length
+          ? '<p class="muted mb">' + items.length + " post(s) waiting for your decision.</p><div class=\"list\" id=\"approvalList\">" +
+            items.map(function (i) { return contentCard(i, { approval: true }); }).join("") + "</div>"
+          : emptyState("✓", "Queue is clear", "No posts are waiting for approval right now.",
+              '<p class="mt"><a class="btn btn-primary btn-sm" href="#/create">Create content</a></p>'));
+      var byId = {}; items.forEach(function (i) { byId[i.id] = i; });
+      bindContentActions(appEl, byId, viewApprovals);
+    } catch (e) { appEl.innerHTML = pageHead("Approvals", "Approval queue", "") + errorState(e, "approvals"); bindRetry(appEl); }
+  }
+
+  /* ---------- calendar ---------- */
+  function itemDate(item) {
+    var v = item.scheduledAt || item.publishedAt || item.createdAt;
+    var d = v ? new Date(v) : null;
+    return d && !isNaN(d.getTime()) ? d : null;
+  }
+  function sameDay(a, b) { return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); }
+  function statusColour(status) {
+    var s = String(status || "").toLowerCase();
+    if (/publish/.test(s) && !/publishing/.test(s)) return "background:rgba(30,142,110,.18);color:#14634C";
+    if (/schedul|approved/.test(s)) return "background:rgba(21,158,170,.2);color:#0B5F68";
+    if (/pending|awaiting|approval/.test(s)) return "background:rgba(242,213,138,.6);color:#8A5E10";
+    if (/fail/.test(s)) return "background:rgba(192,57,43,.14);color:#C0392B";
+    if (/cancel|reject/.test(s)) return "background:rgba(73,54,74,.14);color:#7A6879";
+    return "background:rgba(229,139,115,.25);color:#A34A32";
+  }
+  async function viewCalendar() {
+    appEl.innerHTML = pageHead("Calendar", "Content calendar", "") + loading("Loading calendar…");
+    var items;
+    try { items = await fetchContent(); }
+    catch (e) { appEl.innerHTML = pageHead("Calendar", "Content calendar", "") + errorState(e, "calendar"); bindRetry(appEl); return; }
+    var byId = {}; items.forEach(function (i) { byId[i.id] = i; });
+    var cursor = state.calCursor, mode = state.calMode, today = new Date();
+
+    function eventsOn(day) {
+      return items.filter(function (i) { var d = itemDate(i); return d && sameDay(d, day); })
+        .sort(function (a, b) { return itemDate(a) - itemDate(b); });
+    }
+    function eventBtn(i) {
+      var d = itemDate(i);
+      var time = d ? d.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" }) : "";
+      return '<button type="button" class="cal-event" style="' + statusColour(i.status) + '" data-cal-id="' + esc(i.id) +
+        '" title="' + esc((i.title || i.topic || "Post") + " · " + (i.status || "")) + '">' +
+        esc(time + " " + (i.title || i.topic || "Untitled")) + "</button>";
+    }
+    var title = cursor.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+    if (mode === "day") title = cursor.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    var body = "";
+    if (mode === "month") {
+      var first = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
+      var start = new Date(first); start.setDate(first.getDate() - ((first.getDay() + 6) % 7));
+      body = '<div class="cal-grid">' + ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(function (d) {
+        return '<div class="cal-dow">' + d + "</div>";
+      }).join("");
+      for (var n = 0; n < 42; n++) {
+        var day = new Date(start); day.setDate(start.getDate() + n);
+        body += '<div class="cal-day' + (sameDay(day, today) ? " today" : "") +
+          (day.getMonth() !== cursor.getMonth() ? " other-month" : "") + '"><span class="cal-date">' + day.getDate() + "</span>" +
+          eventsOn(day).map(eventBtn).join("") + "</div>";
+      }
+      body += "</div>";
+    } else if (mode === "week") {
+      var monday = new Date(cursor); monday.setDate(cursor.getDate() - ((cursor.getDay() + 6) % 7));
+      title = "Week of " + monday.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+      body = '<div class="week-grid">';
+      for (var w = 0; w < 7; w++) {
+        var wd = new Date(monday); wd.setDate(monday.getDate() + w);
+        body += '<div class="week-col' + (sameDay(wd, today) ? " today" : "") + '"><div class="cal-dow">' +
+          wd.toLocaleDateString("en-GB", { weekday: "short" }) + '</div><div class="cal-date" style="text-align:center">' + wd.getDate() + "</div>" +
+          eventsOn(wd).map(eventBtn).join("") + "</div>";
+      }
+      body += "</div>";
+    } else {
+      var dayItems = eventsOn(cursor);
+      body = dayItems.length ? '<div class="list">' + dayItems.map(function (i) { return contentCard(i); }).join("") + "</div>"
+        : emptyState("▦", "Nothing on this day", "No posts are scheduled, published or created on this date.",
+            '<p class="mt"><a class="btn btn-primary btn-sm" href="#/create">Create content</a></p>');
+    }
+    appEl.innerHTML = pageHead("Calendar", "Content calendar",
+      "Times shown in " + state.timezone + ". Tap a post to preview and act on it.",
+      '<a class="btn btn-primary" href="#/create">✦ Create</a>') +
+      '<div class="row-between mb"><div class="row"><button type="button" class="btn btn-ghost btn-sm" id="calPrev" aria-label="Previous">‹</button>' +
+      '<button type="button" class="btn btn-ghost btn-sm" id="calToday">Today</button>' +
+      '<button type="button" class="btn btn-ghost btn-sm" id="calNext" aria-label="Next">›</button>' +
+      "<strong>" + esc(title) + '</strong></div><div class="tabs" style="margin:0">' +
+      ["day", "week", "month"].map(function (m) {
+        return '<button type="button" class="tab' + (mode === m ? " active" : "") + '" data-cal-mode="' + m + '">' +
+          m.charAt(0).toUpperCase() + m.slice(1) + "</button>";
+      }).join("") + "</div></div>" + body +
+      '<div class="legend"><span><i style="background:rgba(242,213,138,.8)"></i>Pending approval</span>' +
+      '<span><i style="background:rgba(21,158,170,.45)"></i>Scheduled / approved</span>' +
+      '<span><i style="background:rgba(30,142,110,.4)"></i>Published</span>' +
+      '<span><i style="background:rgba(229,139,115,.5)"></i>Draft</span>' +
+      '<span><i style="background:rgba(192,57,43,.35)"></i>Failed</span></div>';
+    function shift(dir) {
+      var d = new Date(state.calCursor);
+      if (mode === "month") d.setMonth(d.getMonth() + dir);
+      else d.setDate(d.getDate() + dir * (mode === "week" ? 7 : 1));
+      state.calCursor = d; viewCalendar();
+    }
+    $("#calPrev").addEventListener("click", function () { shift(-1); });
+    $("#calNext").addEventListener("click", function () { shift(1); });
+    $("#calToday").addEventListener("click", function () { state.calCursor = new Date(); viewCalendar(); });
+    $all("[data-cal-mode]").forEach(function (b) {
+      b.addEventListener("click", function () { state.calMode = b.getAttribute("data-cal-mode"); viewCalendar(); });
+    });
+    $all("[data-cal-id]").forEach(function (b) {
+      b.addEventListener("click", function () { previewContent(byId[b.getAttribute("data-cal-id")], viewCalendar); });
+    });
+    bindContentActions(appEl, byId, viewCalendar);
+  }
+
+  /* ---------- media library ---------- */
+  async function viewMedia() {
+    appEl.innerHTML = pageHead("Media", "Media library",
+      "Register public image/video URLs for posts, or upload a file if storage is configured.") + loading("Loading media…");
+    var items = [], loadError = null;
+    try { var res = await API.get("/api/media"); items = asArray(res.media || res); }
+    catch (e) { loadError = e; }
+    appEl.innerHTML = pageHead("Media", "Media library",
+      "Register public image/video URLs for posts, or upload a file if storage is configured.") +
+      '<div id="mediaAlert"></div><div class="grid grid-2 mb">' +
+      '<section class="card"><h2>Register a public URL</h2><form id="mediaUrlForm">' +
+      '<label for="mediaUrl">Public URL</label><input id="mediaUrl" type="url" required placeholder="https://…/image.jpg">' +
+      '<div class="grid grid-2"><div><label for="mediaType">Type</label><select id="mediaType"><option value="image">Image</option><option value="video">Video</option></select></div>' +
+      '<div><label for="mediaName">Name (optional)</label><input id="mediaName" placeholder="e.g. Mama Bisi cover"></div></div>' +
+      '<p class="mt"><button type="submit" class="btn btn-primary" id="mediaAddBtn">Add to library</button></p></form></section>' +
+      '<section class="card"><h2>Upload a file</h2><form id="mediaUploadForm">' +
+      '<label for="mediaFile">Image or video file</label><input id="mediaFile" type="file" accept="image/*,video/*" required>' +
+      '<p class="field-hint">Uploads need Cloudflare R2 storage configured on the Worker. If it is not, the API will say so and you can use a public URL instead.</p>' +
+      '<p class="mt"><button type="submit" class="btn btn-coral" id="mediaUploadBtn">Upload</button></p></form></section></div>' +
+      (loadError ? errorState(loadError, "media")
+        : items.length ? '<div class="media-grid">' + items.map(function (m) {
+            var url = safeUrl(m.url);
+            var isVideo = /video/i.test(m.type || "") || /\.(mp4|mov|webm)(\?|$)/i.test(url);
+            return '<article class="card media-card">' +
+              (url && isVideo ? '<video src="' + esc(url) + '" controls preload="metadata"></video>'
+                : url ? '<img src="' + esc(url) + '" alt="' + esc(m.name || "Media") + '" loading="lazy">'
+                : '<div class="thumb-placeholder" style="height:150px;display:grid;place-items:center">▣</div>') +
+              '<p class="item-title mt">' + esc(m.name || "Untitled media") + '</p><p class="small muted">' +
+              esc(m.type || (isVideo ? "video" : "image")) + (m.createdAt ? " · " + esc(fmtDate(m.createdAt)) : "") + "</p>" +
+              (url ? '<p class="small" style="overflow-wrap:anywhere"><a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(url) + "</a></p>" : "") +
+              '<div class="row mt">' + (url ? '<button type="button" class="btn btn-ghost btn-sm" data-copy="' + esc(url) + '">Copy URL</button>' : "") +
+              '<button type="button" class="btn btn-danger btn-sm" data-media-delete="' + esc(m.id) + '">Delete</button></div></article>';
+          }).join("") + "</div>"
+        : emptyState("▣", "No media yet", "Add a public image or video URL above to reuse it in posts."));
+    bindRetry(appEl);
+    $("#mediaUrlForm").addEventListener("submit", async function (e) {
+      e.preventDefault();
+      var btn = $("#mediaAddBtn"); busy(btn, true, "Adding…");
+      try {
+        await API.post("/api/media", { url: $("#mediaUrl").value.trim(), type: $("#mediaType").value, name: $("#mediaName").value.trim() });
+        toast("Media added.", "ok"); viewMedia();
+      } catch (err) { toast(errMsg(err), "error"); busy(btn, false); }
+    });
+    $("#mediaUploadForm").addEventListener("submit", async function (e) {
+      e.preventDefault();
+      var file = $("#mediaFile").files[0];
+      if (!file) { toast("Choose a file first.", "error"); return; }
+      var btn = $("#mediaUploadBtn"); busy(btn, true, "Uploading…");
+      var form = new FormData(); form.append("file", file);
+      try {
+        await API.upload("/api/media/upload", form);
+        toast("Upload complete.", "ok"); viewMedia();
+      } catch (err) {
+        if (err.status === 501) {
+          $("#mediaAlert").innerHTML = '<div class="alert alert-warn"><strong>Upload storage is not configured.</strong> ' +
+            esc(errMsg(err)) + " Register a public URL instead — that works without R2.</div>";
+        } else { $("#mediaAlert").innerHTML = '<div class="alert alert-error">' + esc(errMsg(err)) + "</div>"; }
+        busy(btn, false);
+      }
+    });
+    $all("[data-copy]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var url = b.getAttribute("data-copy");
+        if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () { toast("URL copied.", "ok"); });
+        else toast(url);
+      });
+    });
+    $all("[data-media-delete]").forEach(function (b) {
+      b.addEventListener("click", async function () {
+        if (!confirmAction("Delete this media item from the library?")) return;
+        try { await API.del("/api/media/" + encodeURIComponent(b.getAttribute("data-media-delete"))); toast("Deleted.", "ok"); viewMedia(); }
+        catch (err) { toast(errMsg(err), "error"); }
+      });
+    });
+  }
+
+  /* ---------- AI assistant ---------- */
+  var ASSISTANT_EXAMPLES = [
+    "Draft 5 educational post ideas for this week about AI character consistency",
+    "Summarise what is scheduled and what still needs my approval",
+    "Suggest a posting plan for the next 7 days for Facebook and Instagram",
+    "Write a warm caption announcing a new Aivora Tales episode (hold for my approval)"
+  ];
+  async function viewAssistant() {
+    appEl.innerHTML = pageHead("Assistant", "AI Assistant",
+      "Give an instruction; the Assistant creates a task on your Worker. Promotions, pricing and sensitive output still need your approval.") +
+      '<section class="card mb"><label for="instruction">Instruction</label>' +
+      '<textarea id="instruction" rows="3" placeholder="e.g. Draft three educational posts about AI filmmaking for this week"></textarea>' +
+      '<div class="row mt">' + ASSISTANT_EXAMPLES.map(function (x) {
+        return '<button type="button" class="chip" data-example="' + esc(x) + '">' + esc(x) + "</button>";
+      }).join("") + '</div><p class="mt"><button type="button" class="btn btn-coral" id="taskBtn">✧ Run task</button></p>' +
+      '<div id="taskAlert"></div></section><h2>Task history</h2><div id="taskList">' + loading("Loading tasks…") + "</div>";
+    $all("[data-example]").forEach(function (b) {
+      b.addEventListener("click", function () { $("#instruction").value = b.getAttribute("data-example"); $("#instruction").focus(); });
+    });
+    $("#taskBtn").addEventListener("click", async function () {
+      var instruction = $("#instruction").value.trim();
+      if (!instruction) { toast("Write an instruction first.", "error"); return; }
+      var btn = this; busy(btn, true, "Creating task…"); $("#taskAlert").innerHTML = "";
+      try {
+        var task = await API.post("/api/assistant/tasks", { instruction: instruction });
+        toast("Task created.", "ok");
+        $("#instruction").value = "";
+        await loadTasks();
+        if (task && task.id) showTask(task.id);
+      } catch (e) {
+        $("#taskAlert").innerHTML = e.error === "ai_not_configured" || e.status === 503
+          ? '<div class="alert alert-warn"><strong>AI is not configured yet.</strong> ' + esc(errMsg(e)) + ' <a href="#/settings">Configure it in Settings</a>.</div>'
+          : '<div class="alert alert-error">' + esc(errMsg(e)) + "</div>";
+      } finally { busy(btn, false); }
+    });
+    async function loadTasks() {
+      try {
+        var res = await API.get("/api/assistant/tasks");
+        var tasks = asArray(res.tasks || res);
+        $("#taskList").innerHTML = tasks.length ? '<div class="list">' + tasks.map(function (t) {
+          return '<article class="card"><div class="row-between"><span class="item-title">' + esc(t.instruction || "Task") + "</span>" +
+            statusBadge(t.status || "pending") + '</div><p class="small muted">' + esc(fmtDate(t.createdAt)) + "</p>" +
+            (t.result ? '<p class="caption-preview clamp">' + esc(typeof t.result === "string" ? t.result : JSON.stringify(t.result)) + "</p>" : "") +
+            (t.error ? '<div class="alert alert-error">' + esc(t.error) + "</div>" : "") +
+            '<p class="mt"><button type="button" class="btn btn-ghost btn-sm" data-task="' + esc(t.id) + '">View result</button></p></article>';
+        }).join("") + "</div>"
+          : emptyState("✧", "No tasks yet", "Run your first instruction above and its result will be kept here.");
+        $all("[data-task]").forEach(function (b) {
+          b.addEventListener("click", function () { showTask(b.getAttribute("data-task")); });
+        });
+      } catch (e) { $("#taskList").innerHTML = errorState(e, "assistant"); bindRetry($("#taskList")); }
+    }
+    async function showTask(id) {
+      openModal('<h2>Assistant task</h2>' + loading("Loading task…"));
+      try {
+        var t = await API.get("/api/assistant/tasks/" + encodeURIComponent(id));
+        var task = t.task || t;
+        var result = task.result;
+        openModal('<div class="row-between"><h2>Assistant task</h2>' + statusBadge(task.status || "pending") + "</div>" +
+          '<p><strong>Instruction:</strong> ' + esc(task.instruction || "") + '</p><p class="small muted">' + esc(fmtDate(task.createdAt)) + "</p>" +
+          (task.error ? '<div class="alert alert-error">' + esc(task.error) + "</div>" : "") +
+          (result ? '<h3 class="mt">Result</h3><pre class="result">' + esc(typeof result === "string" ? result : JSON.stringify(result, null, 2)) + "</pre>"
+            : '<p class="muted mt">No result yet — the task may still be running. Check back in a moment.</p>') +
+          '<div class="row mt"><button type="button" class="btn btn-ghost" data-close-btn>Close</button></div>');
+        $("[data-close-btn]").addEventListener("click", closeModal);
+      } catch (e) {
+        openModal("<h2>Assistant task</h2>" + errorState(e) + '<p><button type="button" class="btn btn-ghost" data-close-btn>Close</button></p>');
+        $("[data-close-btn]").addEventListener("click", closeModal);
+      }
+    }
+    loadTasks();
+  }
+
+  /* ---------- analytics ---------- */
+  async function viewAnalytics() {
+    appEl.innerHTML = pageHead("Analytics", "Analytics",
+      "Only real numbers returned by Meta through your Worker are shown. Anything Meta does not provide is labelled unavailable — never estimated.") +
+      loading("Loading analytics…");
+    try {
+      var d = await API.get("/api/analytics/summary?days=" + state.analyticsDays);
+      var metrics = d.metrics || {};
+      var unavailable = asArray(d.unavailable).map(function (u) { return String(u).toLowerCase(); });
+      var labels = [["reach", "Reach"], ["impressions", "Impressions"], ["engagement", "Engagement"],
+        ["likes", "Likes"], ["comments", "Comments"], ["shares", "Shares"], ["followers", "Followers"]];
+      var cards = labels.map(function (pair) {
+        var key = pair[0], n = fmtNum(metrics[key]);
+        var isUnavailable = n === null || unavailable.indexOf(key) !== -1;
+        return '<section class="card' + (isUnavailable ? " metric-unavailable" : "") + '"><p class="stat-label">' + esc(pair[1]) + "</p>" +
+          (isUnavailable
+            ? '<p class="stat-num">—</p><p class="small"><span class="pill pill-warn">Unavailable</span></p>' +
+              '<p class="field-hint">Not provided for this account/period.</p>'
+            : '<p class="stat-num">' + esc(n) + "</p>") + "</section>";
+      }).join("");
+      function postList(title, posts, emptyText) {
+        return "<section><h2>" + esc(title) + '</h2><div class="list">' +
+          (posts.length ? posts.map(function (p) {
+            if (p && (p.caption !== undefined || p.status !== undefined) && !p.metrics) return contentCard(p, { actions: false });
+            var m = p.metrics || p;
+            var bits = ["reach", "likes", "comments", "shares", "engagement"].filter(function (k) { return fmtNum(m[k]) !== null; })
+              .map(function (k) { return k + " " + fmtNum(m[k]); }).join(" · ");
+            return '<article class="card"><p class="item-title">' + esc(p.title || p.topic || p.caption || "Post") + "</p>" +
+              '<p class="small muted">' + esc(platformLabel(p.platforms || p.platform)) +
+              (p.publishedAt ? " · " + esc(fmtDate(p.publishedAt)) : "") + "</p>" +
+              (bits ? '<p class="small">' + esc(bits) + "</p>" : '<p class="small muted">Metrics unavailable for this post.</p>') + "</article>";
+          }).join("") : emptyState("↗", "Nothing to show yet", emptyText)) + "</div></section>";
+      }
+      var recommendations = asArray(d.recommendations);
+      appEl.innerHTML = pageHead("Analytics", "Analytics",
+        "Only real numbers returned by Meta through your Worker are shown. Anything Meta does not provide is labelled unavailable — never estimated.") +
+        '<div class="tabs">' + [7, 30, 90].map(function (days) {
+          return '<button type="button" class="tab' + (state.analyticsDays === days ? " active" : "") + '" data-days="' + days + '">Last ' + days + " days</button>";
+        }).join("") + "</div>" +
+        '<div class="grid grid-4 mb">' + cards + "</div>" +
+        (unavailable.length ? '<div class="alert alert-info">Unavailable from Meta for this period: ' +
+          esc(unavailable.join(", ")) + ". These are shown as unavailable rather than guessed.</div>" : "") +
+        '<div class="grid grid-2 mb">' +
+          postList("Best posts", asArray(d.bestPosts), "Once posts are published and Meta returns insights, your best performers will appear here.") +
+          postList("Recent posts", asArray(d.recentPosts), "Recently published posts will appear here.") +
+        "</div>" +
+        '<section class="card"><h2>AI recommendations</h2>' +
+          (recommendations.length ? "<ul>" + recommendations.map(function (r) {
+            return "<li>" + esc(typeof r === "string" ? r : (r.text || r.title || r.recommendation || JSON.stringify(r))) + "</li>";
+          }).join("") + "</ul>"
+          : '<p class="muted">No recommendations returned yet. They appear here when the Worker generates them from your real analytics.</p>') +
+        "</section>";
+      $all("[data-days]").forEach(function (b) {
+        b.addEventListener("click", function () { state.analyticsDays = Number(b.getAttribute("data-days")); viewAnalytics(); });
+      });
+    } catch (e) { appEl.innerHTML = pageHead("Analytics", "Analytics", "") + errorState(e, "analytics"); bindRetry(appEl); }
+  }
+
+  /* ---------- comments ---------- */
+  async function viewComments() {
+    appEl.innerHTML = pageHead("Comments", "Comments",
+      "Review comments, get a suggested reply, edit it, and only send when you approve.") + loading("Loading comments…");
+    try {
+      var res = await API.get("/api/comments");
+      var comments = asArray(res.comments || res);
+      appEl.innerHTML = pageHead("Comments", "Comments",
+        "Review comments, get a suggested reply, edit it, and only send when you approve.") +
+        (comments.length ? '<div class="list">' + comments.map(function (c) {
+          var suggested = c.suggestedReply || c.suggestion || "";
+          return '<article class="card" data-comment="' + esc(c.id) + '">' +
+            '<div class="row-between"><span class="item-title">' + esc(c.author || c.authorName || c.name || "Commenter") + "</span>" +
+            '<span class="row">' + (c.category ? '<span class="pill pill-teal">' + esc(c.category) + "</span>" : "") +
+            (c.status ? statusBadge(c.status) : "") + "</span></div>" +
+            '<p class="small muted">' + esc(platformLabel(c.platform)) + (c.createdAt ? " · " + esc(fmtDate(c.createdAt)) : "") +
+            (c.postTitle ? " · on " + esc(c.postTitle) : "") + "</p>" +
+            '<p class="caption-preview">' + esc(c.message || c.text || c.comment || "") + "</p>" +
+            '<label>Reply</label><textarea rows="3" data-reply placeholder="Write a reply, or ask AI to suggest one.">' + esc(suggested) + "</textarea>" +
+            '<div class="row mt"><button type="button" class="btn btn-ghost btn-sm" data-suggest="' + esc(c.id) + '">✦ Suggest reply</button>' +
+            '<button type="button" class="btn btn-primary btn-sm" data-send="' + esc(c.id) + '">Approve &amp; send reply</button></div></article>';
+        }).join("") + "</div>"
+        : emptyState("◐", "No comments to review", "New Facebook and Instagram comments will appear here for your review."));
+      $all("[data-suggest]").forEach(function (btn) {
+        btn.addEventListener("click", async function () {
+          busy(btn, true, "Thinking…");
+          try {
+            var r = await API.post("/api/comments/" + encodeURIComponent(btn.getAttribute("data-suggest")) + "/suggest-reply", {});
+            var text = r.suggestedReply || r.suggestion || r.reply || r.message || "";
+            var card = btn.closest("[data-comment]");
+            if (text && card) { $("[data-reply]", card).value = text; toast("Suggestion ready — edit it before sending.", "ok"); }
+            else toast("No suggestion was returned.", "error");
+          } catch (e) {
+            toast(e.error === "ai_not_configured" || e.status === 503
+              ? "AI is not configured yet — add your provider in Settings, or write the reply yourself."
+              : errMsg(e), "error");
+          } finally { busy(btn, false); }
+        });
+      });
+      $all("[data-send]").forEach(function (btn) {
+        btn.addEventListener("click", async function () {
+          var card = btn.closest("[data-comment]");
+          var message = card ? $("[data-reply]", card).value.trim() : "";
+          if (!message) { toast("Write a reply first.", "error"); return; }
+          if (!confirmAction("Send this reply publicly?")) return;
+          busy(btn, true, "Sending…");
+          try {
+            await API.post("/api/comments/" + encodeURIComponent(btn.getAttribute("data-send")) + "/reply", { message: message });
+            toast("Reply sent.", "ok"); viewComments();
+          } catch (e) { toast(errMsg(e), "error"); busy(btn, false); }
+        });
+      });
+    } catch (e) { appEl.innerHTML = pageHead("Comments", "Comments", "") + errorState(e, "comments"); bindRetry(appEl); }
+  }
+
+  /* ---------- notifications ---------- */
+  async function viewNotifications() {
+    appEl.innerHTML = pageHead("Notifications", "Notifications", "") + loading("Loading notifications…");
+    try {
+      var res = await API.get("/api/notifications");
+      var items = asArray(res.notifications || res);
+      var unread = items.filter(function (n) { return !n.read && !n.readAt; }).length;
+      appEl.innerHTML = pageHead("Notifications", "Notifications",
+        unread ? unread + " unread." : "You are all caught up.",
+        items.length ? '<button type="button" class="btn btn-ghost btn-sm" id="readAllBtn">Mark all read</button>' : "") +
+        (items.length ? '<div class="list">' + items.map(function (n) {
+          var isUnread = !n.read && !n.readAt;
+          return '<article class="card"><div class="row-between"><span class="item-title">' + esc(n.title || n.type || "Notification") + "</span>" +
+            (isUnread ? '<span class="pill pill-coral">Unread</span>' : '<span class="pill">Read</span>') + "</div>" +
+            (n.message || n.body ? '<p class="caption-preview">' + esc(n.message || n.body) + "</p>" : "") +
+            '<p class="small muted">' + esc(fmtDate(n.createdAt)) + "</p>" +
+            (isUnread ? '<p class="mt"><button type="button" class="btn btn-ghost btn-sm" data-read="' + esc(n.id) + '">Mark read</button></p>' : "") +
+            "</article>";
+        }).join("") + "</div>"
+        : emptyState("♪", "No notifications", "Approvals needed, publishing results and account alerts will appear here."));
+      var all = $("#readAllBtn");
+      if (all) all.addEventListener("click", async function () {
+        busy(all, true);
+        try { await API.post("/api/notifications/read-all", {}); toast("All marked read.", "ok"); viewNotifications(); }
+        catch (e) { toast(errMsg(e), "error"); busy(all, false); }
+      });
+      $all("[data-read]").forEach(function (btn) {
+        btn.addEventListener("click", async function () {
+          busy(btn, true);
+          try { await API.post("/api/notifications/" + encodeURIComponent(btn.getAttribute("data-read")) + "/read", {}); viewNotifications(); }
+          catch (e) { toast(errMsg(e), "error"); busy(btn, false); }
+        });
+      });
+    } catch (e) { appEl.innerHTML = pageHead("Notifications", "Notifications", "") + errorState(e, "notifications"); bindRetry(appEl); }
+  }
+
+  /* ---------- accounts (Meta) ---------- */
+  async function viewAccounts() {
+    appEl.innerHTML = pageHead("Accounts", "Facebook & Instagram",
+      "Connect through official Meta OAuth. Autopilot only ever uses the Page and Instagram account you select.") + loading("Loading accounts…");
+    var accounts = [], loadError = null;
+    try { var res = await API.get("/api/meta/accounts"); accounts = asArray(res.accounts || res); }
+    catch (e) { loadError = e; }
+    function accountCard(a) {
+      var pages = asArray(a.pages || a.availablePages);
+      return '<article class="card"><div class="row-between"><h2>' + esc(platformLabel([a.platform])) + "</h2>" +
+        (a.connected ? '<span class="pill pill-ok">Connected</span>' : '<span class="pill pill-warn">Not connected</span>') + "</div>" +
+        (a.name || a.pageName || a.username ? '<p><strong>' + esc(a.name || a.pageName || a.username) + "</strong></p>" : "") +
+        (a.pageId || a.id ? '<p class="small muted">ID: ' + esc(a.pageId || a.id) + "</p>" : "") +
+        (a.expiresAt ? '<p class="small ' + (new Date(a.expiresAt) < new Date() ? "" : "muted") + '">Access ' +
+          (new Date(a.expiresAt) < new Date() ? "<strong>expired</strong> " : "expires ") + esc(fmtDate(a.expiresAt)) + "</p>" : "") +
+        (pages.length ? '<h3 class="mt">Select Page / account</h3><div class="list">' + pages.map(function (p) {
+          var pid = p.id || p.pageId;
+          return '<div class="switch-row"><div><strong>' + esc(p.name || p.username || pid) + '</strong>' +
+            (p.username ? '<p class="small muted">@' + esc(p.username) + "</p>" : "") + "</div>" +
+            '<button type="button" class="btn btn-primary btn-sm" data-select-page="' + esc(pid) + '">Select</button></div>';
+        }).join("") + "</div>" : "") +
+        (a.connected ? '<p class="mt"><button type="button" class="btn btn-danger btn-sm" data-disconnect="' + esc(a.platform) + '">Disconnect ' +
+          esc(platformLabel([a.platform])) + "</button></p>" : "") + "</article>";
+    }
+    appEl.innerHTML = pageHead("Accounts", "Facebook & Instagram",
+      "Connect through official Meta OAuth. Autopilot only ever uses the Page and Instagram account you select.") +
+      '<section class="card mb"><h2>Connect with Meta</h2>' +
+      '<p class="muted">You will be redirected to Meta to approve access for your Facebook Page and linked Instagram professional account. ' +
+      "Meta app review may be required before publishing permissions work in production — if Meta refuses a permission, that is shown honestly, never worked around.</p>" +
+      '<p class="mt"><button type="button" class="btn btn-primary" id="metaConnectBtn">Connect Facebook + Instagram</button></p>' +
+      '<div id="metaAlert"></div></section>' +
+      (loadError ? errorState(loadError, "accounts")
+        : accounts.length ? '<div class="grid grid-2 mb">' + accounts.map(accountCard).join("") + "</div>"
+        : emptyState("◎", "No accounts connected yet", "Use the Meta connect button above to link your Page and Instagram account.")) +
+      '<section class="card"><h2>Select a Page by ID</h2>' +
+      '<p class="muted small">If Meta returned several Pages and they are not listed above, paste the Page ID to select it.</p>' +
+      '<form id="selectPageForm"><label for="pageId">Page ID</label><input id="pageId" required placeholder="e.g. 123456789012345">' +
+      '<p class="mt"><button type="submit" class="btn btn-ghost" id="selectPageBtn">Select this Page</button></p></form></section>';
+    bindRetry(appEl);
+    $("#metaConnectBtn").addEventListener("click", async function () {
+      var btn = this; busy(btn, true, "Opening Meta…");
+      try {
+        var r = await API.get("/api/meta/oauth/start");
+        var url = safeUrl(r.url);
+        if (!url) throw { message: "The Worker did not return a Meta OAuth URL. Check the Meta app settings on the Worker." };
+        window.location.href = url;
+      } catch (e) {
+        $("#metaAlert").innerHTML = '<div class="alert alert-error">' + esc(errMsg(e)) + "</div>";
+        busy(btn, false);
+      }
+    });
+    function bindSelect(root) {
+      $all("[data-select-page]", root).forEach(function (btn) {
+        btn.addEventListener("click", async function () {
+          busy(btn, true, "Selecting…");
+          try {
+            await API.post("/api/meta/accounts/select", { pageId: btn.getAttribute("data-select-page") });
+            toast("Page selected.", "ok"); viewAccounts();
+          } catch (e) { toast(errMsg(e), "error"); busy(btn, false); }
+        });
+      });
+    }
+    bindSelect(appEl);
+    $all("[data-disconnect]").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        var platform = btn.getAttribute("data-disconnect");
+        if (!confirmAction("Disconnect " + platformLabel([platform]) + "? Autopilot will no longer publish there.")) return;
+        busy(btn, true);
+        try { await API.post("/api/meta/disconnect", { platform: platform }); toast("Disconnected.", "ok"); viewAccounts(); }
+        catch (e) { toast(errMsg(e), "error"); busy(btn, false); }
+      });
+    });
+    $("#selectPageForm").addEventListener("submit", async function (e) {
+      e.preventDefault();
+      var btn = $("#selectPageBtn"); busy(btn, true, "Selecting…");
+      try {
+        await API.post("/api/meta/accounts/select", { pageId: $("#pageId").value.trim() });
+        toast("Page selected.", "ok"); viewAccounts();
+      } catch (err) { toast(errMsg(err), "error"); busy(btn, false); }
+    });
+  }
+
+  /* ---------- settings ---------- */
+  async function viewSettings() {
+    appEl.innerHTML = pageHead("Settings", "Settings", "") + loading("Loading settings…");
+    var s = null, loadError = null;
+    try { s = await API.get("/api/settings"); state.settings = s; if (s.timezone) state.timezone = s.timezone; }
+    catch (e) { loadError = e; s = {}; }
+    var ai = s.ai || {};
+    var categories = asArray(s.categories);
+    var tzOptions = TIMEZONES.indexOf(state.timezone) === -1 ? [state.timezone].concat(TIMEZONES) : TIMEZONES;
+    appEl.innerHTML = pageHead("Settings", "Settings",
+      "Secrets (AI key, Meta tokens) live only on your Worker — they are never shown back here.") +
+      (loadError ? '<div class="alert alert-error">Settings could not be loaded: ' + esc(errMsg(loadError)) +
+        " The API URL section below still works so you can fix the connection.</div>" : "") +
+      '<div class="grid grid-2">' +
+      '<section class="card"><h2>Autopilot</h2>' +
+        '<div class="switch-row"><div><strong>Autopilot enabled</strong><p class="small muted">Routine educational posts may publish automatically, per the category rules.</p></div>' +
+        '<label class="switch"><input type="checkbox" id="autopilotEnabled"' + (s.autopilotEnabled ? " checked" : "") + ' aria-label="Autopilot enabled"><span></span></label></div>' +
+        '<div class="switch-row"><div><strong>Paused</strong><p class="small muted">Pause stops all automatic publishing immediately.</p></div>' +
+        '<label class="switch"><input type="checkbox" id="autopilotPaused"' + (s.autopilotPaused ? " checked" : "") + ' aria-label="Autopilot paused"><span></span></label></div>' +
+        '<label for="timezone">Timezone</label><select id="timezone">' +
+          tzOptions.map(function (tz) { return '<option' + (tz === state.timezone ? " selected" : "") + ">" + esc(tz) + "</option>"; }).join("") + "</select>" +
+        '<p class="field-hint">Scheduling and dashboard dates use this timezone. Default: Africa/Lagos.</p>' +
+        '<p class="mt"><button type="button" class="btn btn-primary" id="saveGeneralBtn">Save autopilot settings</button></p></section>' +
+      '<section class="card"><h2>AI provider</h2>' +
+        '<p>' + (ai.configured ? '<span class="pill pill-ok">Configured</span>' : '<span class="pill pill-warn">Not configured</span>') +
+        (ai.provider ? ' <span class="muted small">' + esc(ai.provider) + (ai.model ? " · " + esc(ai.model) : "") + "</span>" : "") + "</p>" +
+        '<form id="aiForm"><label for="aiProvider">Provider name</label><input id="aiProvider" placeholder="e.g. openai-compatible" value="' + esc(ai.provider || "") + '">' +
+        '<label for="aiBaseUrl">Base URL</label><input id="aiBaseUrl" type="url" placeholder="https://api.example.com/v1" value="' + esc(ai.baseUrl || "") + '">' +
+        '<label for="aiModel">Model</label><input id="aiModel" placeholder="Model name" value="' + esc(ai.model || "") + '">' +
+        '<label for="aiApiKey">API key (write-only)</label><input id="aiApiKey" type="password" autocomplete="off" placeholder="' +
+          (ai.configured ? "•••••••• (leave blank to keep current key)" : "Paste your AI provider key") + '">' +
+        '<p class="field-hint">Sent once to your Worker and stored there as a secret. It is never displayed again.</p>' +
+        '<div class="row mt"><button type="submit" class="btn btn-primary" id="aiSaveBtn">Save AI provider</button>' +
+        '<button type="button" class="btn btn-ghost" id="aiTestBtn">Test connection</button></div></form>' +
+        '<div id="aiAlert"></div></section>' +
+      '<section class="card"><h2>Category rules</h2>' +
+        '<p class="muted small">“Auto” categories may publish without approval. “Approval” categories always wait for you. ' +
+        "Promotions, pricing and sensitive content should stay on Approval — the Worker enforces this even if a category is set to Auto.</p>" +
+        (categories.length ? categories.map(function (c, i) {
+          var mode = String(c.mode || "approval").toLowerCase();
+          return '<div class="switch-row"><div><strong>' + esc(c.name || c.id) + '</strong><p class="small muted">' +
+            (mode === "auto" ? "May auto-publish" : "Always needs approval") + '</p></div>' +
+            '<select data-category-mode="' + i + '" style="width:auto" aria-label="Mode for ' + esc(c.name || c.id) + '">' +
+            '<option value="auto"' + (mode === "auto" ? " selected" : "") + ">Auto</option>" +
+            '<option value="approval"' + (mode !== "auto" ? " selected" : "") + ">Approval</option></select></div>";
+        }).join("") + '<p class="mt"><button type="button" class="btn btn-primary" id="saveCategoriesBtn">Save category rules</button></p>'
+        : '<p class="muted">No categories were returned by the API.</p>') + "</section>" +
+      '<section class="card"><h2>Worker API URL</h2>' + apiUrlField() +
+        '<div class="row mt"><button type="button" class="btn btn-primary" id="saveApiUrlBtn">Save API URL</button>' +
+        '<button type="button" class="btn btn-ghost" id="testApiBtn">Test connection</button>' +
+        '<button type="button" class="btn btn-ghost" id="clearApiUrlBtn">Reset to config.js</button></div>' +
+        '<div id="apiAlert"></div></section>' +
+      '<section class="card"><h2>Change password</h2><form id="passwordForm">' +
+        '<label for="currentPassword">Current password</label><input id="currentPassword" type="password" autocomplete="current-password" required>' +
+        '<label for="newPassword">New password</label><input id="newPassword" type="password" autocomplete="new-password" minlength="8" required>' +
+        '<p class="mt"><button type="submit" class="btn btn-coral" id="passwordBtn">Change password</button></p></form></section>' +
+      '<section class="card"><h2>Session</h2><p class="muted">Logged in as <strong>' + esc(API.username() || "owner") + "</strong>.</p>" +
+        '<p class="mt"><button type="button" class="btn btn-ghost" id="logoutBtnSettings">Log out</button></p></section>' +
+      "</div>";
+
+    $("#saveGeneralBtn").addEventListener("click", async function () {
+      var btn = this; busy(btn, true, "Saving…");
+      try {
+        var updated = await API.put("/api/settings", {
+          timezone: $("#timezone").value,
+          autopilotEnabled: $("#autopilotEnabled").checked,
+          autopilotPaused: $("#autopilotPaused").checked
+        });
+        if (updated && updated.timezone) state.timezone = updated.timezone;
+        else state.timezone = $("#timezone").value;
+        updateAutopilotPill({ enabled: $("#autopilotEnabled").checked, paused: $("#autopilotPaused").checked });
+        toast("Settings saved.", "ok");
+      } catch (e) { toast(errMsg(e), "error"); }
+      finally { busy(btn, false); }
+    });
+    $("#aiForm").addEventListener("submit", async function (e) {
+      e.preventDefault();
+      var btn = $("#aiSaveBtn"); busy(btn, true, "Saving…");
+      var body = { provider: $("#aiProvider").value.trim(), baseUrl: $("#aiBaseUrl").value.trim(), model: $("#aiModel").value.trim() };
+      var key = $("#aiApiKey").value;
+      if (key) body.apiKey = key;
+      try {
+        await API.post("/api/settings/ai", body);
+        $("#aiApiKey").value = "";
+        toast("AI provider saved.", "ok"); viewSettings();
+      } catch (err) { $("#aiAlert").innerHTML = '<div class="alert alert-error">' + esc(errMsg(err)) + "</div>"; busy(btn, false); }
+    });
+    $("#aiTestBtn").addEventListener("click", async function () {
+      var btn = this; busy(btn, true, "Testing…");
+      try {
+        var r = await API.post("/api/settings/ai/test", {});
+        $("#aiAlert").innerHTML = '<div class="alert alert-ok">' + esc(r.message || "AI provider connection works.") + "</div>";
+      } catch (e) {
+        $("#aiAlert").innerHTML = '<div class="alert ' + (e.error === "ai_not_configured" || e.status === 503 ? "alert-warn" : "alert-error") + '">' +
+          esc(errMsg(e)) + "</div>";
+      } finally { busy(btn, false); }
+    });
+    var catBtn = $("#saveCategoriesBtn");
+    if (catBtn) catBtn.addEventListener("click", async function () {
+      busy(catBtn, true, "Saving…");
+      var updatedCats = categories.map(function (c, i) {
+        var sel = $('[data-category-mode="' + i + '"]');
+        return { id: c.id, name: c.name, mode: sel ? sel.value : c.mode };
+      });
+      try {
+        await API.put("/api/settings", { categories: updatedCats });
+        toast("Category rules saved.", "ok"); viewSettings();
+      } catch (e) { toast(errMsg(e), "error"); busy(catBtn, false); }
+    });
+    $("#saveApiUrlBtn").addEventListener("click", function () {
+      saveApiUrlFromField();
+      $("#apiAlert").innerHTML = '<div class="alert alert-ok">API URL saved in this browser: ' + esc(API.getBase()) + "</div>";
+      toast("API URL saved.", "ok");
+    });
+    $("#clearApiUrlBtn").addEventListener("click", function () {
+      API.setBase("");
+      $("#apiUrl").value = API.getBase();
+      $("#apiAlert").innerHTML = '<div class="alert alert-info">Reset to the config.js URL: ' + esc(API.getBase()) + "</div>";
+    });
+    $("#testApiBtn").addEventListener("click", async function () {
+      saveApiUrlFromField();
+      var btn = this; busy(btn, true, "Testing…");
+      try {
+        var health = await API.get("/api/health");
+        $("#apiAlert").innerHTML = '<div class="alert alert-ok">Worker reachable' +
+          (health && health.status ? " — status: " + esc(health.status) : "") + ".</div>";
+      } catch (e) { $("#apiAlert").innerHTML = '<div class="alert alert-error">' + esc(errMsg(e)) + "</div>"; }
+      finally { busy(btn, false); }
+    });
+    $("#passwordForm").addEventListener("submit", async function (e) {
+      e.preventDefault();
+      var btn = $("#passwordBtn"); busy(btn, true, "Changing…");
+      try {
+        await API.post("/api/auth/change-password", {
+          currentPassword: $("#currentPassword").value, newPassword: $("#newPassword").value
+        });
+        $("#currentPassword").value = ""; $("#newPassword").value = "";
+        toast("Password changed.", "ok");
+      } catch (err) { toast(errMsg(err), "error"); }
+      finally { busy(btn, false); }
+    });
+    $("#logoutBtnSettings").addEventListener("click", doLogout);
+  }
+
+  /* ---------- more (mobile) ---------- */
+  function viewMore() {
+    var tiles = [
+      ["#/content", "☰", "Content", "All drafts & posts"],
+      ["#/media", "▣", "Media", "Images & videos"],
+      ["#/assistant", "✧", "Assistant", "AI tasks"],
+      ["#/analytics", "↗", "Analytics", "Real Meta numbers"],
+      ["#/comments", "◐", "Comments", "Review & reply"],
+      ["#/notifications", "♪", "Notifications", "Alerts & results"],
+      ["#/accounts", "◎", "Accounts", "Facebook & Instagram"],
+      ["#/settings", "⚙", "Settings", "AI, rules & API URL"]
+    ];
+    appEl.innerHTML = pageHead("More", "Everything else", "") +
+      '<div class="more-grid">' + tiles.map(function (t) {
+        return '<a class="card more-tile" href="' + t[0] + '"><span class="nav-ico">' + t[1] + "</span>" + esc(t[2]) +
+          "<small>" + esc(t[3]) + "</small></a>";
+      }).join("") + '</div><p class="mt"><button type="button" class="btn btn-ghost btn-block" id="logoutBtnMore">Log out</button></p>';
+    $("#logoutBtnMore").addEventListener("click", doLogout);
+  }
+
+  /* ---------- router ---------- */
+  var ROUTES = {
+    dashboard: viewDashboard, create: viewCreate, calendar: viewCalendar,
+    approvals: viewApprovals, content: viewContent, media: viewMedia,
+    assistant: viewAssistant, analytics: viewAnalytics, comments: viewComments,
+    notifications: viewNotifications, accounts: viewAccounts,
+    settings: viewSettings, more: viewMore
+  };
+  function parseHash() {
+    var raw = (location.hash || "#/dashboard").replace(/^#\/?/, "");
+    var parts = raw.split("?");
+    return { route: parts[0] || "dashboard", params: new URLSearchParams(parts[1] || "") };
+  }
+  function setActiveNav(route) {
+    var mobileRoute = ["content", "media", "assistant", "analytics", "comments", "notifications", "accounts", "settings"].indexOf(route) !== -1 ? "more" : route;
+    $all("#sideNav a").forEach(function (a) { a.classList.toggle("active", a.getAttribute("data-route") === route); });
+    $all(".bottom-nav a").forEach(function (a) { a.classList.toggle("active", a.getAttribute("data-route") === mobileRoute); });
+  }
+  var authChecked = false;
+  async function render() {
+    closeModal();
+    var parsed = parseHash();
+    if (parsed.route === "login" || parsed.route === "setup") {
+      if (API.session() && authChecked) { location.hash = "#/dashboard"; return; }
+      await checkAuth(parsed.route);
+      return;
+    }
+    if (!authChecked) {
+      var ok = await checkAuth(parsed.route);
+      if (!ok) return;
+    }
+    if (!API.session()) { await checkAuth("login"); return; }
+    authEl.hidden = true; shellEl.hidden = false;
+    document.getElementById("sideUser").textContent = API.username() ? "Logged in as " + API.username() : "";
+    var view = ROUTES[parsed.route] || viewDashboard;
+    setActiveNav(ROUTES[parsed.route] ? parsed.route : "dashboard");
+    window.scrollTo(0, 0);
+    view(parsed.params);
+  }
+  async function checkAuth(wantedRoute) {
+    try {
+      var status = await API.get("/api/auth/status");
+      authChecked = true;
+      if (status.setupRequired) { viewSetup(); return false; }
+      if (!status.authenticated && !API.session()) { viewLogin(); return false; }
+      if (status.authenticated || API.session()) {
+        if (wantedRoute === "login" || wantedRoute === "setup") { location.hash = "#/dashboard"; }
+        // Learn timezone once for date formatting; failure is non-fatal.
+        if (!state.settings) {
+          try {
+            state.settings = await API.get("/api/settings");
+            if (state.settings.timezone) state.timezone = state.settings.timezone;
+            updateAutopilotPill({ enabled: state.settings.autopilotEnabled, paused: state.settings.autopilotPaused });
+          } catch (e) { /* dashboard/settings will surface errors */ }
+        }
+        return true;
+      }
+      viewLogin(); return false;
+    } catch (e) {
+      authChecked = false;
+      var notice = API.isPlaceholder()
+        ? "The Worker API URL is still the placeholder. Paste your deployed Worker URL below, then log in or set up."
+        : "Could not reach the Worker API (" + errMsg(e) + "). Check the API URL below.";
+      if (wantedRoute === "setup") viewSetup(notice); else viewLogin(notice);
+      return false;
+    }
+  }
+  window.addEventListener("hashchange", render);
+  window.addEventListener("aivora:unauthorized", function () {
+    authChecked = false;
+    viewLogin("Your session has expired. Please log in again.");
+  });
+  document.getElementById("logoutBtnSide").addEventListener("click", doLogout);
+  render();
+})();

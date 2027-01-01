@@ -1,0 +1,16 @@
+{
+  "description": "AIVORA AUTOPILOT backend (Cloudflare Workers + D1). No runtime npm dependencies.",
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "name": "aivora-autopilot-worker",
+  "private": true,
+  "scripts": {
+    "check": "node --check src/index.js",
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "type": "module",
+  "version": "0.1.0"
+}

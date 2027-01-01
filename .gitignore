@@ -1,0 +1,41 @@
+# ---- Secrets: never commit these ----
+.env
+.env.*
+!.env.example
+*.env
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+credentials.json
+secrets.json
+secrets.local.json
+*.pem
+*.key
+id_rsa*
+.wrangler/
+
+# ---- Dependencies / build output ----
+node_modules/
+dist/
+build/
+coverage/
+
+# ---- Tooling caches ----
+.cache/
+.turbo/
+.next/
+
+# ---- OS / editor ----
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
+
+# ---- Logs / local data ----
+*.log
+npm-debug.log*
+*.sqlite
+*.sqlite3
+*.db

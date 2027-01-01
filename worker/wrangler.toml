@@ -1,0 +1,36 @@
+name = "aivora-autopilot"
+main = "src/index.js"
+compatibility_date = "2025-12-01"
+workers_dev = true
+
+# Scheduled publishing: the Worker wakes every 5 minutes and publishes due,
+# eligible content (approval-gated content only after explicit approval).
+[triggers]
+crons = ["*/5 * * * *"]
+
+[vars]
+# Exact frontend origin allowed by CORS (no trailing slash). Change to the
+# GitHub Pages origin, e.g. "https://<user>.github.io", before deploying.
+ALLOWED_ORIGIN = "http://localhost:5173"
+META_GRAPH_VERSION = "v21.0"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "aivora-autopilot"
+# Placeholder: replace with the id printed by `wrangler d1 create aivora-autopilot`.
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "../database/migrations"
+
+# Optional media storage. Uncomment after `wrangler r2 bucket create aivora-autopilot-media`.
+# Without it, POST /api/media/upload honestly returns 501 and media is registered by URL.
+# [[r2_buckets]]
+# binding = "MEDIA"
+# bucket_name = "aivora-autopilot-media"
+
+# Secrets — set with `wrangler secret put <NAME>`, never commit real values:
+#   SETUP_TOKEN            one-time token required to create the owner account
+#   TOKEN_ENCRYPTION_KEY   base64-encoded 32-byte key for AES-GCM token/key encryption
+#   META_APP_ID            Meta app id
+#   META_APP_SECRET        Meta app secret
+#   META_REDIRECT_URI      e.g. https://aivora-autopilot.<account>.workers.dev/api/meta/oauth/callback
+#   AI_API_KEY             optional; alternative to storing the AI key (encrypted) in settings
