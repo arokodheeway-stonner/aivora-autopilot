@@ -9,16 +9,16 @@ workers_dev = true
 crons = ["*/5 * * * *"]
 
 [vars]
-# Exact frontend origin allowed by CORS (no trailing slash). Change to the
-# GitHub Pages origin, e.g. "https://<user>.github.io", before deploying.
-ALLOWED_ORIGIN = "http://localhost:5173"
+# Exact frontend origin allowed by CORS (no trailing slash): the GitHub
+# Pages origin serving https://arokodheeway-stonner.github.io/aivora-autopilot/
+ALLOWED_ORIGIN = "https://arokodheeway-stonner.github.io"
 META_GRAPH_VERSION = "v21.0"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "aivora-autopilot"
-# Placeholder: replace with the id printed by `wrangler d1 create aivora-autopilot`.
-database_id = "00000000-0000-0000-0000-000000000000"
+# Production D1 database created by the owner (id is an identifier, not a secret).
+database_id = "32384f4a-bc43-4855-a8cd-2b66ebc2dd57"
 migrations_dir = "../database/migrations"
 
 # Optional media storage. Uncomment after `wrangler r2 bucket create aivora-autopilot-media`.

@@ -14,6 +14,33 @@
   var TIMEZONES = ["Africa/Lagos", "Africa/Accra", "Africa/Nairobi", "Africa/Johannesburg", "Europe/London", "Europe/Paris", "America/New_York", "America/Chicago", "America/Los_Angeles", "Asia/Dubai", "Asia/Kolkata", "UTC"];
 
   /* ---------- helpers ---------- */
+  /* One inline SVG line-icon set (stroke currentColor, 1.8, rounded caps).
+     Replaces all text-symbol icons. Names match the static nav in index.html. */
+  var ICON_PATHS = {
+    home: "<path d=\"M4 11.5 12 4l8 7.5\"/><path d=\"M6 10v9h12v-9\"/><path d=\"M10 19v-5h4v5\"/>",
+    sparkles: "<path d=\"M12 4l1.7 4.3L18 10l-4.3 1.7L12 16l-1.7-4.3L6 10l4.3-1.7z\"/><path d=\"M19 15l.8 2 2 .8-2 .8L19 20.6l-.8-2-2-.8 2-.8z\"/>",
+    calendar: "<rect x=\"4\" y=\"6\" width=\"16\" height=\"14\" rx=\"3\"/><path d=\"M4 10.5h16M8.5 4v4M15.5 4v4\"/>",
+    check: "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"m8.5 12.2 2.4 2.4 4.6-5\"/>",
+    content: "<path d=\"M8 6h12M8 12h12M8 18h12\"/><circle cx=\"4.5\" cy=\"6\" r=\"1\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"4.5\" cy=\"12\" r=\"1\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"4.5\" cy=\"18\" r=\"1\" fill=\"currentColor\" stroke=\"none\"/>",
+    media: "<rect x=\"4\" y=\"5\" width=\"16\" height=\"14\" rx=\"3\"/><circle cx=\"9\" cy=\"10\" r=\"1.6\"/><path d=\"m5 17 4.5-4 3 2.6L16 12l3 3\"/>",
+    assistant: "<path d=\"M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1\"/><circle cx=\"12\" cy=\"12\" r=\"3.2\"/>",
+    chart: "<path d=\"M4 4v15a1 1 0 0 0 1 1h15\"/><path d=\"M8 16v-5M12 16V8M16 16v-8\"/>",
+    comments: "<path d=\"M20 12a7.5 7.5 0 0 1-7.5 7.5c-1.2 0-2.4-.3-3.4-.8L4 20l1.3-5A7.5 7.5 0 1 1 20 12z\"/><path d=\"M8.5 10.5h7M8.5 13.5h4.5\"/>",
+    bell: "<path d=\"M6 16v-5a6 6 0 1 1 12 0v5l1.5 3h-15z\"/><path d=\"M10 21a2.2 2.2 0 0 0 4 0\"/>",
+    accounts: "<circle cx=\"12\" cy=\"8.5\" r=\"3.5\"/><path d=\"M5 20a7 7 0 0 1 14 0\"/>",
+    settings: "<path d=\"M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1\"/><circle cx=\"16\" cy=\"7\" r=\"2\"/><circle cx=\"10\" cy=\"12\" r=\"2\"/><circle cx=\"18\" cy=\"17\" r=\"2\"/>",
+    more: "<circle cx=\"5\" cy=\"12\" r=\"1.4\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"12\" cy=\"12\" r=\"1.4\" fill=\"currentColor\" stroke=\"none\"/><circle cx=\"19\" cy=\"12\" r=\"1.4\" fill=\"currentColor\" stroke=\"none\"/>",
+    alert: "<path d=\"M12 4 2.8 20h18.4z\"/><path d=\"M12 10v4.5\"/><circle cx=\"12\" cy=\"17.2\" r=\"1\" fill=\"currentColor\" stroke=\"none\"/>",
+    refresh: "<path d=\"M20 12a8 8 0 1 1-2.3-5.6\"/><path d=\"M20 3.5V8h-4.5\"/>",
+    prev: "<path d=\"m14.5 5.5-6.5 6.5 6.5 6.5\"/>",
+    next: "<path d=\"m9.5 5.5 6.5 6.5-6.5 6.5\"/>",
+    external: "<path d=\"M14 5h5v5\"/><path d=\"M19 5l-7 7\"/><path d=\"M19 14v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5\"/>"
+  };
+  function icon(name) {
+    return '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
+      (ICON_PATHS[name] || ICON_PATHS.sparkles) + "</svg>";
+  }
+
   function esc(v) {
     return String(v === null || v === undefined ? "" : v)
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
@@ -37,12 +64,12 @@
   function loading(label) {
     return '<div class="card state"><div class="spinner" aria-hidden="true"></div><p class="muted">' + esc(label || "Loading…") + "</p></div>";
   }
-  function emptyState(icon, title, body, actionHtml) {
-    return '<div class="card state"><span class="state-ico" aria-hidden="true">' + esc(icon) + "</span><h2>" + esc(title) +
+  function emptyState(iconName, title, body, actionHtml) {
+    return '<div class="card state"><span class="state-ico" aria-hidden="true">' + icon(iconName) + "</span><h2>" + esc(title) +
       '</h2><p class="muted">' + esc(body) + "</p>" + (actionHtml || "") + "</div>";
   }
   function notConnectedState() {
-    return '<div class="card state"><span class="state-ico" aria-hidden="true">⚠</span>' +
+    return '<div class="card state"><span class="state-ico" aria-hidden="true">' + icon("alert") + '</span>' +
       "<h2>Worker not connected yet</h2>" +
       '<p class="muted">The dashboard is ready, but it cannot reach your Cloudflare Worker yet — ' +
       "the API URL is still the placeholder. Deploy the Worker, then paste its real URL in " +
@@ -59,7 +86,7 @@
       extra = '<p class="small">API URL in use: <code>' + esc(API.getBase() || "(none)") + '</code></p>' +
         '<p><a class="btn btn-primary btn-sm" href="#/settings">Check API URL in Settings</a></p>';
     }
-    return '<div class="card state"><span class="state-ico" aria-hidden="true">⚠</span><h2>Could not load this</h2>' +
+    return '<div class="card state"><span class="state-ico" aria-hidden="true">' + icon("alert") + '</span><h2>Could not load this</h2>' +
       '<p class="muted">' + esc(errMsg(e)) + "</p>" + extra +
       (retryRoute ? '<p><button type="button" class="btn btn-ghost btn-sm" data-retry="' + esc(retryRoute) + '">Try again</button></p>' : "") + "</div>";
   }
@@ -110,8 +137,8 @@
   }
   function busy(btn, on, label) {
     if (!btn) return;
-    if (on) { btn.dataset.label = btn.textContent; btn.disabled = true; btn.textContent = label || "Working…"; }
-    else { btn.disabled = false; if (btn.dataset.label) btn.textContent = btn.dataset.label; }
+    if (on) { btn.dataset.label = btn.innerHTML; btn.disabled = true; btn.textContent = label || "Working…"; }
+    else { btn.disabled = false; if (btn.dataset.label) btn.innerHTML = btn.dataset.label; }
   }
   function confirmAction(message) { return window.confirm(message); }
   function openModal(html) {
@@ -133,7 +160,7 @@
       : item.publishedAt ? "Published " + fmtDate(item.publishedAt)
       : "Created " + fmtDate(item.createdAt);
     var thumb = img ? '<img class="thumb" src="' + esc(img) + '" alt="" loading="lazy">'
-      : '<span class="thumb thumb-placeholder" aria-hidden="true">✦</span>';
+      : '<span class="thumb thumb-placeholder" aria-hidden="true">' + icon("sparkles") + "</span>";
     var classification = item.classification
       ? '<p class="small"><span class="pill ' + (/approval|sensitive|promo|pric/i.test(item.classification) ? "pill-warn" : "pill-teal") + '">' +
         esc(item.classification) + "</span>" +
@@ -185,7 +212,7 @@
       '<div class="row-between"><h2>' + esc(item.title || item.topic || "Post preview") + "</h2>" + statusBadge(item.status) + "</div>" +
       '<p class="small muted">' + esc(platformLabel(item.platforms)) + (item.category ? " · " + esc(item.category) : "") + "</p>" +
       (img ? '<img class="preview" src="' + esc(img) + '" alt="Post image">' : "") +
-      (vid ? '<p><a href="' + esc(vid) + '" target="_blank" rel="noopener noreferrer">Open attached video ↗</a></p>' : "") +
+      (vid ? '<p><a href="' + esc(vid) + '" target="_blank" rel="noopener noreferrer">Open attached video ' + icon("external") + '</a></p>' : "") +
       '<p class="caption-preview mt">' + esc(item.caption || "(No caption yet)") + "</p>" +
       (item.hashtags ? '<p style="color:var(--teal-dark)">' + esc(Array.isArray(item.hashtags) ? item.hashtags.join(" ") : item.hashtags) + "</p>" : "") +
       (item.classification ? '<p class="small"><strong>Classification:</strong> ' + esc(item.classification) +
@@ -355,23 +382,23 @@
         '<div class="grid grid-2 mb"><section class="card"><h2>Connected accounts</h2>' + accountPill(fb) + accountPill(ig) +
           '<p class="mt"><a class="btn btn-ghost btn-sm" href="#/accounts">Manage accounts</a></p></section>' +
         '<section class="card"><h2>Quick actions</h2><div class="row">' +
-          '<a class="btn btn-primary" href="#/create">✦ Create content</a>' +
-          '<a class="btn btn-coral" href="#/assistant">✧ AI Assistant</a>' +
-          '<a class="btn btn-ghost" href="#/calendar">▦ Calendar</a>' +
-          '<a class="btn btn-ghost" href="#/approvals">✓ Approvals</a>' +
-          '<a class="btn btn-ghost" href="#/analytics">↗ Analytics</a>' +
+          '<a class="btn btn-primary" href="#/create">' + icon("sparkles") + ' Create content</a>' +
+          '<a class="btn btn-coral" href="#/assistant">' + icon("assistant") + ' AI Assistant</a>' +
+          '<a class="btn btn-ghost" href="#/calendar">' + icon("calendar") + ' Calendar</a>' +
+          '<a class="btn btn-ghost" href="#/approvals">' + icon("check") + ' Approvals</a>' +
+          '<a class="btn btn-ghost" href="#/analytics">' + icon("chart") + ' Analytics</a>' +
           '<button type="button" class="btn btn-gold" id="pauseBtn2">' + (paused ? "Resume" : "Pause") + "</button>" +
         '</div><p class="small muted mt">Total published (all time): ' +
           (fmtNum(counts.totalPublished) === null ? "unavailable" : esc(fmtNum(counts.totalPublished))) + "</p></section></div>" +
         '<div class="grid grid-2"><section><h2>Upcoming</h2><div class="list">' +
           (upcoming.length ? upcoming.map(function (i) { return contentCard(i, { actions: false }); }).join("")
-            : emptyState("▦", "Nothing scheduled", "Scheduled posts will appear here.", '<p class="mt"><a class="btn btn-primary btn-sm" href="#/create">Create content</a></p>')) +
+            : emptyState("calendar", "Nothing scheduled", "Scheduled posts will appear here.", '<p class="mt"><a class="btn btn-primary btn-sm" href="#/create">Create content</a></p>')) +
         '</div></section><section><h2>Recent activity</h2><div class="list">' +
           (recent.length ? recent.map(function (r) {
               if (r && (r.caption !== undefined || r.status !== undefined)) return contentCard(r, { actions: false });
               return '<article class="card"><p>' + esc(r.message || r.title || r.type || "Activity") + '</p><p class="small muted">' + esc(fmtDate(r.createdAt || r.at)) + "</p></article>";
             }).join("")
-            : emptyState("◐", "No activity yet", "Publishing and approval activity will appear here once Autopilot starts working.")) +
+            : emptyState("comments", "No activity yet", "Publishing and approval activity will appear here once Autopilot starts working.")) +
         "</div></section></div>";
       function togglePause() {
         return async function () {
@@ -437,8 +464,8 @@
         '<label><input type="checkbox" id="platIg"' + checked(["instagram", "ig"]) + "> Instagram</label></div>" +
         '<p class="field-hint">Tick both to post to Facebook + Instagram.</p></div>' +
       '<div><label for="tone">Tone</label><select id="tone">' + TONES.map(function (t) { return "<option>" + esc(t) + "</option>"; }).join("") + "</select></div></div>" +
-      '<div class="row mt"><button type="button" class="btn btn-coral" id="generateBtn">✦ Generate with AI</button>' +
-      '<button type="button" class="btn btn-ghost" id="regenBtn" hidden>↻ Regenerate</button></div>' +
+      '<div class="row mt"><button type="button" class="btn btn-coral" id="generateBtn">' + icon("sparkles") + ' Generate with AI</button>' +
+      '<button type="button" class="btn btn-ghost" id="regenBtn" hidden>' + icon("refresh") + ' Regenerate</button></div>' +
       '<div id="repetition"></div>' +
       '<label for="title">Title</label><input id="title" placeholder="Post title" value="' + esc(item.title || "") + '">' +
       '<label for="caption">Caption</label><textarea id="caption" rows="7" placeholder="Write your caption, or generate one above and edit it here.">' + esc(item.caption || "") + "</textarea>" +
@@ -556,12 +583,12 @@
     return asArray(res.content || res);
   }
   async function viewContent() {
-    appEl.innerHTML = pageHead("Content", "All content", "", '<a class="btn btn-primary" href="#/create">✦ Create</a>') + loading("Loading content…");
+    appEl.innerHTML = pageHead("Content", "All content", "", '<a class="btn btn-primary" href="#/create">' + icon("sparkles") + ' Create</a>') + loading("Loading content…");
     try {
       var items = await fetchContent();
       var filters = ["all", "draft", "pending_approval", "scheduled", "published", "failed", "cancelled"];
       appEl.innerHTML = pageHead("Content", "All content", items.length + " post(s) returned by the API.",
-        '<a class="btn btn-primary" href="#/create">✦ Create</a>') +
+        '<a class="btn btn-primary" href="#/create">' + icon("sparkles") + ' Create</a>') +
         '<div class="tabs" role="tablist">' + filters.map(function (f, i) {
           return '<button type="button" class="tab' + (i === 0 ? " active" : "") + '" data-filter="' + f + '">' +
             esc(f === "all" ? "All" : f.replace(/_/g, " ")) + "</button>";
@@ -572,7 +599,7 @@
         });
         var list = $("#contentList");
         list.innerHTML = shown.length ? shown.map(function (i) { return contentCard(i); }).join("")
-          : emptyState("☰", "Nothing here", filter === "all" ? "No content yet. Create your first post." : "No posts with this status.",
+          : emptyState("content", "Nothing here", filter === "all" ? "No content yet. Create your first post." : "No posts with this status.",
               '<p class="mt"><a class="btn btn-primary btn-sm" href="#/create">Create content</a></p>');
         var byId = {}; shown.forEach(function (i) { byId[i.id] = i; });
         bindContentActions(list, byId, viewContent);
@@ -598,7 +625,7 @@
         (items.length
           ? '<p class="muted mb">' + items.length + " post(s) waiting for your decision.</p><div class=\"list\" id=\"approvalList\">" +
             items.map(function (i) { return contentCard(i, { approval: true }); }).join("") + "</div>"
-          : emptyState("✓", "Queue is clear", "No posts are waiting for approval right now.",
+          : emptyState("check", "Queue is clear", "No posts are waiting for approval right now.",
               '<p class="mt"><a class="btn btn-primary btn-sm" href="#/create">Create content</a></p>'));
       var byId = {}; items.forEach(function (i) { byId[i.id] = i; });
       bindContentActions(appEl, byId, viewApprovals);
@@ -670,15 +697,15 @@
     } else {
       var dayItems = eventsOn(cursor);
       body = dayItems.length ? '<div class="list">' + dayItems.map(function (i) { return contentCard(i); }).join("") + "</div>"
-        : emptyState("▦", "Nothing on this day", "No posts are scheduled, published or created on this date.",
+        : emptyState("calendar", "Nothing on this day", "No posts are scheduled, published or created on this date.",
             '<p class="mt"><a class="btn btn-primary btn-sm" href="#/create">Create content</a></p>');
     }
     appEl.innerHTML = pageHead("Calendar", "Content calendar",
       "Times shown in " + state.timezone + ". Tap a post to preview and act on it.",
-      '<a class="btn btn-primary" href="#/create">✦ Create</a>') +
-      '<div class="row-between mb"><div class="row"><button type="button" class="btn btn-ghost btn-sm" id="calPrev" aria-label="Previous">‹</button>' +
+      '<a class="btn btn-primary" href="#/create">' + icon("sparkles") + ' Create</a>') +
+      '<div class="row-between mb"><div class="row"><button type="button" class="btn btn-ghost btn-sm" id="calPrev" aria-label="Previous">' + icon("prev") + '</button>' +
       '<button type="button" class="btn btn-ghost btn-sm" id="calToday">Today</button>' +
-      '<button type="button" class="btn btn-ghost btn-sm" id="calNext" aria-label="Next">›</button>' +
+      '<button type="button" class="btn btn-ghost btn-sm" id="calNext" aria-label="Next">' + icon("next") + '</button>' +
       "<strong>" + esc(title) + '</strong></div><div class="tabs" style="margin:0">' +
       ["day", "week", "month"].map(function (m) {
         return '<button type="button" class="tab' + (mode === m ? " active" : "") + '" data-cal-mode="' + m + '">' +
@@ -733,14 +760,14 @@
             return '<article class="card media-card">' +
               (url && isVideo ? '<video src="' + esc(url) + '" controls preload="metadata"></video>'
                 : url ? '<img src="' + esc(url) + '" alt="' + esc(m.name || "Media") + '" loading="lazy">'
-                : '<div class="thumb-placeholder" style="height:150px;display:grid;place-items:center">▣</div>') +
+                : '<div class="thumb-placeholder" style="height:150px;display:grid;place-items:center">' + icon("media") + '</div>') +
               '<p class="item-title mt">' + esc(m.name || "Untitled media") + '</p><p class="small muted">' +
               esc(m.type || (isVideo ? "video" : "image")) + (m.createdAt ? " · " + esc(fmtDate(m.createdAt)) : "") + "</p>" +
               (url ? '<p class="small" style="overflow-wrap:anywhere"><a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(url) + "</a></p>" : "") +
               '<div class="row mt">' + (url ? '<button type="button" class="btn btn-ghost btn-sm" data-copy="' + esc(url) + '">Copy URL</button>' : "") +
               '<button type="button" class="btn btn-danger btn-sm" data-media-delete="' + esc(m.id) + '">Delete</button></div></article>';
           }).join("") + "</div>"
-        : emptyState("▣", "No media yet", "Add a public image or video URL above to reuse it in posts."));
+        : emptyState("media", "No media yet", "Add a public image or video URL above to reuse it in posts."));
     bindRetry(appEl);
     $("#mediaUrlForm").addEventListener("submit", async function (e) {
       e.preventDefault();
@@ -797,7 +824,7 @@
       '<textarea id="instruction" rows="3" placeholder="e.g. Draft three educational posts about AI filmmaking for this week"></textarea>' +
       '<div class="row mt">' + ASSISTANT_EXAMPLES.map(function (x) {
         return '<button type="button" class="chip" data-example="' + esc(x) + '">' + esc(x) + "</button>";
-      }).join("") + '</div><p class="mt"><button type="button" class="btn btn-coral" id="taskBtn">✧ Run task</button></p>' +
+      }).join("") + '</div><p class="mt"><button type="button" class="btn btn-coral" id="taskBtn">' + icon("assistant") + ' Run task</button></p>' +
       '<div id="taskAlert"></div></section><h2>Task history</h2><div id="taskList">' + loading("Loading tasks…") + "</div>";
     $all("[data-example]").forEach(function (b) {
       b.addEventListener("click", function () { $("#instruction").value = b.getAttribute("data-example"); $("#instruction").focus(); });
@@ -829,7 +856,7 @@
             (t.error ? '<div class="alert alert-error">' + esc(t.error) + "</div>" : "") +
             '<p class="mt"><button type="button" class="btn btn-ghost btn-sm" data-task="' + esc(t.id) + '">View result</button></p></article>';
         }).join("") + "</div>"
-          : emptyState("✧", "No tasks yet", "Run your first instruction above and its result will be kept here.");
+          : emptyState("assistant", "No tasks yet", "Run your first instruction above and its result will be kept here.");
         $all("[data-task]").forEach(function (b) {
           b.addEventListener("click", function () { showTask(b.getAttribute("data-task")); });
         });
@@ -887,7 +914,7 @@
               '<p class="small muted">' + esc(platformLabel(p.platforms || p.platform)) +
               (p.publishedAt ? " · " + esc(fmtDate(p.publishedAt)) : "") + "</p>" +
               (bits ? '<p class="small">' + esc(bits) + "</p>" : '<p class="small muted">Metrics unavailable for this post.</p>') + "</article>";
-          }).join("") : emptyState("↗", "Nothing to show yet", emptyText)) + "</div></section>";
+          }).join("") : emptyState("chart", "Nothing to show yet", emptyText)) + "</div></section>";
       }
       var recommendations = asArray(d.recommendations);
       appEl.innerHTML = pageHead("Analytics", "Analytics",
@@ -933,10 +960,10 @@
             (c.postTitle ? " · on " + esc(c.postTitle) : "") + "</p>" +
             '<p class="caption-preview">' + esc(c.message || c.text || c.comment || "") + "</p>" +
             '<label>Reply</label><textarea rows="3" data-reply placeholder="Write a reply, or ask AI to suggest one.">' + esc(suggested) + "</textarea>" +
-            '<div class="row mt"><button type="button" class="btn btn-ghost btn-sm" data-suggest="' + esc(c.id) + '">✦ Suggest reply</button>' +
+            '<div class="row mt"><button type="button" class="btn btn-ghost btn-sm" data-suggest="' + esc(c.id) + '">' + icon("sparkles") + ' Suggest reply</button>' +
             '<button type="button" class="btn btn-primary btn-sm" data-send="' + esc(c.id) + '">Approve &amp; send reply</button></div></article>';
         }).join("") + "</div>"
-        : emptyState("◐", "No comments to review", "New Facebook and Instagram comments will appear here for your review."));
+        : emptyState("comments", "No comments to review", "New Facebook and Instagram comments will appear here for your review."));
       $all("[data-suggest]").forEach(function (btn) {
         btn.addEventListener("click", async function () {
           busy(btn, true, "Thinking…");
@@ -988,7 +1015,7 @@
             (isUnread ? '<p class="mt"><button type="button" class="btn btn-ghost btn-sm" data-read="' + esc(n.id) + '">Mark read</button></p>' : "") +
             "</article>";
         }).join("") + "</div>"
-        : emptyState("♪", "No notifications", "Approvals needed, publishing results and account alerts will appear here."));
+        : emptyState("bell", "No notifications", "Approvals needed, publishing results and account alerts will appear here."));
       var all = $("#readAllBtn");
       if (all) all.addEventListener("click", async function () {
         busy(all, true);
@@ -1038,7 +1065,7 @@
       '<div id="metaAlert"></div></section>' +
       (loadError ? errorState(loadError, "accounts")
         : accounts.length ? '<div class="grid grid-2 mb">' + accounts.map(accountCard).join("") + "</div>"
-        : emptyState("◎", "No accounts connected yet", "Use the Meta connect button above to link your Page and Instagram account.")) +
+        : emptyState("accounts", "No accounts connected yet", "Use the Meta connect button above to link your Page and Instagram account.")) +
       '<section class="card"><h2>Select a Page by ID</h2>' +
       '<p class="muted small">If Meta returned several Pages and they are not listed above, paste the Page ID to select it.</p>' +
       '<form id="selectPageForm"><label for="pageId">Page ID</label><input id="pageId" required placeholder="e.g. 123456789012345">' +
@@ -1234,18 +1261,18 @@
   /* ---------- more (mobile) ---------- */
   function viewMore() {
     var tiles = [
-      ["#/content", "☰", "Content", "All drafts & posts"],
-      ["#/media", "▣", "Media", "Images & videos"],
-      ["#/assistant", "✧", "Assistant", "AI tasks"],
-      ["#/analytics", "↗", "Analytics", "Real Meta numbers"],
-      ["#/comments", "◐", "Comments", "Review & reply"],
-      ["#/notifications", "♪", "Notifications", "Alerts & results"],
-      ["#/accounts", "◎", "Accounts", "Facebook & Instagram"],
-      ["#/settings", "⚙", "Settings", "AI, rules & API URL"]
+      ["#/content", "content", "Content", "All drafts & posts"],
+      ["#/media", "media", "Media", "Images & videos"],
+      ["#/assistant", "assistant", "Assistant", "AI tasks"],
+      ["#/analytics", "chart", "Analytics", "Real Meta numbers"],
+      ["#/comments", "comments", "Comments", "Review & reply"],
+      ["#/notifications", "bell", "Notifications", "Alerts & results"],
+      ["#/accounts", "accounts", "Accounts", "Facebook & Instagram"],
+      ["#/settings", "settings", "Settings", "AI, rules & API URL"]
     ];
     appEl.innerHTML = pageHead("More", "Everything else", "") +
       '<div class="more-grid">' + tiles.map(function (t) {
-        return '<a class="card more-tile" href="' + t[0] + '"><span class="nav-ico">' + t[1] + "</span>" + esc(t[2]) +
+        return '<a class="card more-tile" href="' + t[0] + '"><span class="nav-ico">' + icon(t[1]) + "</span>" + esc(t[2]) +
           "<small>" + esc(t[3]) + "</small></a>";
       }).join("") + '</div><p class="mt"><button type="button" class="btn btn-ghost btn-block" id="logoutBtnMore">Log out</button></p>';
     $("#logoutBtnMore").addEventListener("click", doLogout);

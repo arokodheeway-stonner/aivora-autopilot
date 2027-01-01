@@ -18,20 +18,20 @@ Verify with:
 npx wrangler whoami
 ```
 
-## 2. Create the D1 database
+## 2. D1 database (already created)
 
-```bash
-npx wrangler d1 create aivora-autopilot
-```
-
-Wrangler prints a `database_id`. Put that ID (and the database name) in
-the D1 binding in `worker/wrangler.toml` exactly as printed. The ID is
-an identifier, not a secret, but it is account-specific — use your own,
-never copy one from a tutorial or another project.
+The production D1 database `aivora-autopilot` already exists in the
+owner's Cloudflare account, and its `database_id`
+(`32384f4a-bc43-4855-a8cd-2b66ebc2dd57`) is already set in
+`worker/wrangler.toml` with binding `DB`. The ID is an identifier, not
+a secret. Do not create a second database. (For a fresh account only:
+`npx wrangler d1 create aivora-autopilot`, then put the printed ID in
+`worker/wrangler.toml`.)
 
 ## 3. Apply migrations
 
 ```bash
+cd worker
 npx wrangler d1 migrations apply aivora-autopilot --remote
 ```
 
@@ -71,8 +71,7 @@ npx wrangler secret put TOKEN_ENCRYPTION_KEY
 npx wrangler secret put META_APP_ID
 npx wrangler secret put META_APP_SECRET
 npx wrangler secret put META_REDIRECT_URI
-npx wrangler secret put AI_API_KEY
-npx wrangler secret put ALLOWED_ORIGIN
+npx wrangler secret put AI_API_KEY   # optional
 ```
 
 | Secret | Value |
@@ -82,8 +81,12 @@ npx wrangler secret put ALLOWED_ORIGIN
 | `META_APP_ID` | Meta app ID (see [META_SETUP.md](META_SETUP.md)). |
 | `META_APP_SECRET` | Meta app secret. |
 | `META_REDIRECT_URI` | `https://<your-worker-host>/api/meta/oauth/callback` — must match the Meta app's Valid OAuth Redirect URI exactly. You may need to deploy once first (step 6) to learn the Worker host, then set this and redeploy. |
-| `AI_API_KEY` | API key for the configured AI provider. |
-| `ALLOWED_ORIGIN` | The single frontend origin allowed to call the API, e.g. `https://YOUR-USERNAME.github.io` (origin only — no path, no trailing slash). |
+| `AI_API_KEY` | Optional. API key for the configured AI provider (can also be saved encrypted in dashboard Settings). |
+
+`ALLOWED_ORIGIN` is **not** a secret: it is already set in
+`worker/wrangler.toml` under `[vars]` to
+`https://arokodheeway-stonner.github.io` (the GitHub Pages origin,
+no path, no trailing slash). Do not also set it as a secret.
 
 List what is set (names only, values are never shown again):
 
@@ -94,8 +97,25 @@ npx wrangler secret list
 ## 6. Deploy the Worker
 
 ```bash
+cd worker
 npx wrangler deploy
 ```
+
+### Deploying from the Cloudflare dashboard (Git integration, phone-friendly)
+
+If you are on Cloudflare's "deploy from Git" screen for this
+repository, use exactly these settings — the Worker config is **not**
+at the repository root:
+
+| Setting | Value |
+| --- | --- |
+| Root directory / working directory | `worker` |
+| Build command | *(leave empty — no build step)* |
+| Deploy command | `npx wrangler deploy` |
+
+With the root directory set to `worker`, Wrangler finds
+`worker/wrangler.toml` and `worker/package.json`. Deploying from the
+repository root would miss the Worker configuration.
 
 Note the deployed URL (e.g. `https://<worker-name>.<subdomain>.workers.dev`).
 That host is what goes into `META_REDIRECT_URI`, the Meta app's redirect
