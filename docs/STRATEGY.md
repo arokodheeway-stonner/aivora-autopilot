@@ -64,3 +64,41 @@ Page posts a day on its own. This is Facebook-only; Instagram is not used.
 
 Database: migration `0003_strategy.sql` adds `ai_knowledge` and
 `content_plan_slots` (additive only).
+
+## Long-form content quality
+
+Posts are written to a thought-leadership standard, not as short generic
+captions. Generation is two-phase: the planner first returns an outline
+plan (topic, format, outline, audience, takeaway per slot), then each post
+is written in its own Groq call with a full token budget, so long posts
+are never truncated by sharing one response.
+
+Formats and target lengths (planner chooses per slot; at most two
+long-form posts per day, the third slot stays concise):
+
+| Format | Words |
+| --- | --- |
+| `deep_educational` | 800–1,300 |
+| `tutorial` | 600–1,000 |
+| `thought_leadership` | 700–1,200 |
+| `promotional` | 250–900 (approval-gated) |
+| `engagement_question` | 40–220 |
+| `announcement` | 40–180 |
+
+Before writing, the AI analyses the topic, audience, prior knowledge,
+problem/opportunity, desired takeaway and outline, and checks recent
+history to avoid repetition. Structure: hook, one central idea, deep
+conversational explanation, practical examples, sections, numbered steps
+when teaching, conclusion + call to action. Honesty rules are absolute:
+no invented offers/prices/links/events, statistics, testimonials,
+earnings or personal experiences; business facts come only from the
+knowledge profile.
+
+Every generated post passes deterministic quality control before
+scheduling (word count vs target, generic-phrase and fake-claim patterns,
+emoji density, section structure, hook, CTA, similarity to recent
+content). A failing post gets at most one Groq rewrite; if it still
+fails, the slot is flagged **needs attention** with the reasons and
+nothing weak is scheduled. Format, target/actual word count and quality
+score are stored (migration `0004_longform.sql`) and shown in AI Strategy,
+Calendar and content preview.

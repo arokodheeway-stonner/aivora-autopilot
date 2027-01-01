@@ -20,6 +20,11 @@
 import { getCategoryModes, getOwnerSettings, logEvent, newId, notify, nowIso, parseJson } from '../db.js';
 import { ApiError } from '../http.js';
 import { detectRepetition, normalizeHashtags } from '../ai/provider.js';
+import {
+  CONTENT_FORMATS, FORMAT_IDS, buildWritingSystemPrompt, enforceDailyFormatMix,
+  evaluatePostQuality, formatTarget, normalizeFormat,
+} from '../ai/writing.js';
+export { CONTENT_FORMATS, FORMAT_IDS };
 
 export const SLOTS = ['morning', 'afternoon', 'night'];
 export const DEFAULT_POSTING_TIMES = { morning: '08:00', afternoon: '13:00', night: '19:00' };
@@ -151,19 +156,27 @@ function cleanEntry(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const caption = String(raw.caption || raw.text || '').trim();
   const topic = String(raw.topic || raw.title || '').trim();
-  if (!caption || !topic) return null;
+  if (!topic) return null;
   const mediaRaw = String(raw.media || raw.mediaType || 'none').toLowerCase();
+  const contentType = CONTENT_TYPES.includes(String(raw.contentType || raw.type || '').toLowerCase())
+    ? String(raw.contentType || raw.type).toLowerCase()
+    : 'educational';
   return {
     date: /^\d{4}-\d{2}-\d{2}$/.test(String(raw.date || '')) ? String(raw.date) : null,
     slot: SLOTS.includes(String(raw.slot || '').toLowerCase()) ? String(raw.slot).toLowerCase() : null,
     topic: topic.slice(0, 500),
     title: String(raw.title || topic).trim().slice(0, 500),
-    caption: caption.slice(0, 10000),
+    // Outline-first planning: caption is normally absent and written per
+    // slot in phase 2. A supplied caption (legacy/tests) is treated as a
+    // draft and still passes through quality control before scheduling.
+    caption: caption.slice(0, 16000),
+    outline: String(raw.outline || '').trim().slice(0, 3000),
+    audience: String(raw.audience || '').trim().slice(0, 500),
+    takeaway: String(raw.takeaway || '').trim().slice(0, 500),
     hashtags: normalizeHashtags(raw.hashtags),
     category: String(raw.category || 'ai-education').trim(),
-    contentType: CONTENT_TYPES.includes(String(raw.contentType || raw.type || '').toLowerCase())
-      ? String(raw.contentType || raw.type).toLowerCase()
-      : 'educational',
+    contentType,
+    format: normalizeFormat(raw.format, contentType),
     seriesKey: String(raw.seriesKey || raw.series || '').trim().slice(0, 100),
     rationale: String(raw.rationale || raw.why || '').trim().slice(0, 1000),
     media: ['image', 'video'].includes(mediaRaw) ? mediaRaw : 'none',
@@ -249,7 +262,7 @@ export function assignEntriesToSlots(entries, slots) {
 
 /** True when a planned post too closely repeats recent or already-planned text. */
 export function isRepetitive(entry, recentTexts = []) {
-  const text = `${entry.topic}\n${entry.caption}`;
+  const text = `${entry.topic}\n${entry.outline || ''}\n${entry.caption || ''}`;
   return detectRepetition(text, recentTexts, 0.55).repetitive;
 }
 
@@ -300,16 +313,23 @@ export function deriveOpportunities(recent, categoryIds = []) {
 
 export function buildStrategyPrompt({ knowledge, brandVoice, recent, slots, categoryIds }) {
   const line = (r) => `- [${r.category}] ${r.topic || r.title || 'Untitled'} (${(r.published_at || r.scheduled_at || '').slice(0, 10)}): ${String(r.caption || '').slice(0, 220)}`;
+  const formatLines = FORMAT_IDS.map((id) => {
+    const f = CONTENT_FORMATS[id];
+    return `- ${id}: ${f.minWords}–${f.maxWords} words (${f.label})`;
+  }).join('\n');
   const system = [
-    'You are the autonomous content strategist for AIVORA, planning Facebook Page posts only.',
-    'Plan connected content: each day morning introduces a topic, afternoon shows how to apply it, night gives an example, lesson or discussion question. Build series across days where logical.',
-    'Mix educational, tutorial, tips, question, discussion and storytelling content. Promotional content is allowed occasionally but must use category "promotion" so the owner approves it.',
-    'Never invent prices, discounts, guarantees, results, statistics or announcements. Never repeat or closely paraphrase recent posts. If a slot cannot be filled with genuinely useful, non-repetitive content, omit that slot instead of filling it with low-quality material.',
+    buildWritingSystemPrompt({ brandVoice, knowledge }),
+    '',
+    'You are now PLANNING ONLY (phase 1). Do NOT write full captions in this response — each post is written in full in a separate step from your outline. This keeps every long-form post at full depth instead of squeezing three essays into one reply.',
+    'Plan connected content: each day morning introduces a topic, afternoon shows how to apply it, night gives an example, lesson or discussion question. Build series across days where logical, and decide the logical next topic from the history: what the audience already knows, what gaps remain, what they should learn or do next.',
+    'Choose a format per slot based on the topic. Not every post is long-form: at most TWO long-form posts per day (deep_educational, tutorial, thought_leadership); make the remaining slot concise (engagement_question or announcement) unless the topic genuinely demands depth. Formats and target lengths:',
+    formatLines,
+    'Mix educational, tutorial, tips, question, discussion and storytelling content. Promotional content is allowed occasionally with format "promotional" and category "promotion" so the owner approves it.',
+    'Never repeat or closely paraphrase recent posts. If a slot cannot be filled with genuinely useful, non-repetitive content, omit that slot instead of filling it with low-quality material.',
     'Media: choose "image" for posts that benefit from a branded generated image, "video" only when the owner should supply a video (never generated), otherwise "none" for text-only.',
-    brandVoice ? `Brand voice: ${brandVoice}` : '',
-    knowledge.brandVoiceNotes ? `Brand voice notes: ${knowledge.brandVoiceNotes}` : '',
+    'For each slot give a detailed outline (hook idea, central idea, sections/steps, example, conclusion + CTA) detailed enough to write the full post from.',
     'Respond with JSON only, exactly this shape:',
-    '{"summary":"one-paragraph strategy summary","opportunities":["..."],"days":[{"date":"YYYY-MM-DD","slots":[{"slot":"morning|afternoon|night","topic":"...","title":"...","caption":"...","hashtags":["tag"],"category":"one of the category ids","contentType":"educational|tutorial|tips|question|discussion|storytelling|promotional","seriesKey":"short-series-name","rationale":"why this topic now","media":"none|image|video","imagePrompt":"only when media=image"}]}]}',
+    '{"summary":"one-paragraph strategy summary","opportunities":["..."],"days":[{"date":"YYYY-MM-DD","slots":[{"slot":"morning|afternoon|night","topic":"...","title":"...","outline":"hook; central idea; section 1; section 2; example; conclusion + CTA","audience":"who this is for and what they already know","takeaway":"what readers learn or do","hashtags":["tag"],"category":"one of the category ids","contentType":"educational|tutorial|tips|question|discussion|storytelling|promotional","format":"deep_educational|tutorial|thought_leadership|announcement|engagement_question|promotional","seriesKey":"short-series-name","rationale":"why this topic, format and depth now","media":"none|image|video","imagePrompt":"only when media=image"}]}]}',
   ].filter(Boolean).join('\n');
   const user = [
     '## Business knowledge profile',
@@ -331,13 +351,13 @@ export function buildStrategyPrompt({ knowledge, brandVoice, recent, slots, cate
     '',
     '## Facebook analytics snapshots (real stored data only)',
     recent.snapshots.length
-      ? recent.snapshots.map((s) => `- ${s.metric_date}: followers ${s.followers ?? 'unavailable'}, reach ${s.reach ?? 'unavailable'}, engagement ${s.engagement ?? 'unavailable'}`).join('\n')
+      ? recent.snapshots.map((x) => `- ${x.metric_date}: followers ${x.followers ?? 'unavailable'}, reach ${x.reach ?? 'unavailable'}, engagement ${x.engagement ?? 'unavailable'}`).join('\n')
       : '(no snapshots available — do not assume any performance numbers)',
     '',
     '## Slots to plan (Africa/Lagos)',
-    slots.map((s) => `- ${s.planDate} ${s.slot} ${s.localTime}`).join('\n'),
+    slots.map((x) => `- ${x.planDate} ${x.slot} ${x.localTime}`).join('\n'),
     '',
-    'Decide the logical next topics from the history above, identify gaps, and return the JSON plan for exactly these slots.',
+    'Decide the logical next topics and the right format/depth for each slot, and return the JSON outline plan for exactly these slots.',
   ].filter(Boolean).join('\n');
   return { system, user };
 }
@@ -359,6 +379,12 @@ export function mapSlot(row) {
     contentItemId: row.content_item_id,
     contentStatus: row.content_status || null,
     contentTitle: row.content_title || null,
+    format: row.content_format || row.slot_format || '',
+    targetWordMin: row.target_word_min ?? null,
+    targetWordMax: row.target_word_max ?? null,
+    wordCount: row.word_count ?? (row.content_caption
+      ? String(row.content_caption).trim().split(/\s+/).filter(Boolean).length : null),
+    qualityScore: row.quality_score ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -371,7 +397,7 @@ export async function listPlanSlots(db, { from, to } = {}) {
   if (to) { where.push('s.plan_date <= ?'); binds.push(to); }
   const { results } = await db
     .prepare(
-      `SELECT s.*, c.status AS content_status, c.title AS content_title
+      `SELECT s.*, c.status AS content_status, c.title AS content_title, c.caption AS content_caption, c.content_format AS content_format, c.target_word_min AS target_word_min, c.target_word_max AS target_word_max, c.word_count AS word_count, c.quality_score AS quality_score, s.content_format AS slot_format
        FROM content_plan_slots s
        LEFT JOIN content_items c ON c.id = s.content_item_id
        ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
@@ -388,8 +414,8 @@ export async function listPlanSlots(db, { from, to } = {}) {
 
 /**
  * Generate (or top up) the plan for `days` days from `startDate` (Lagos).
- * deps: { createContentItem, generatePlanText, imageConfigured,
- *         generateImageForPost }
+ * deps: { createContentItem, generatePlanText, generatePost, rewritePost,
+ *         imageConfigured, generateImageForPost }
  * Existing slots are always skipped; only missing future slots are planned.
  */
 export async function generatePlan(env, deps, { days = 3, startDate = null, now = new Date() } = {}) {
@@ -424,7 +450,15 @@ export async function generatePlan(env, deps, { days = 3, startDate = null, now 
   // Throws ai_not_configured (503) when no provider key exists — honest.
   const planText = await deps.generatePlanText(env, prompt);
   const plan = parsePlanJson(planText);
-  const assigned = assignEntriesToSlots(plan.entries, missing);
+  const assignedRaw = assignEntriesToSlots(plan.entries, missing);
+  // Daily depth mix: at most two long-form posts per day.
+  const mixed = enforceDailyFormatMix(
+    [...assignedRaw.entries()].map(([key, e]) => {
+      const [planDate, slot] = key.split('|');
+      return { ...e, date: planDate, slot };
+    }),
+  );
+  const assigned = new Map(mixed.map((e) => [`${e.date}|${e.slot}`, e]));
   const recentTexts = [...recent.published, ...recent.upcoming]
     .map((r) => `${r.topic || r.title || ''}\n${r.caption || ''}`);
   const plannedTexts = [];
@@ -468,18 +502,76 @@ export async function generatePlan(env, deps, { days = 3, startDate = null, now 
       await flagAttention(`Planned topic "${entry.topic}" was too similar to recent content, so it was not scheduled.`);
       continue;
     }
-    plannedTexts.push(`${entry.topic}\n${entry.caption}`);
+
+    // Phase 2: write the full post (own Groq call, full token budget),
+    // then deterministic quality control with at most ONE rewrite.
+    const format = normalizeFormat(entry.format, entry.contentType);
+    const target = formatTarget(format);
+    let draft = entry.caption
+      ? { title: entry.title, caption: entry.caption, hashtags: entry.hashtags }
+      : null;
+    try {
+      if (!draft) {
+        if (!deps.generatePost) throw new Error('post writer not available');
+        draft = await deps.generatePost(env, {
+          entry: { ...entry, format }, knowledge,
+          brandVoice: owner?.brand_voice || '',
+          recentTexts: [...recentTexts, ...plannedTexts],
+        });
+      }
+    } catch (err) {
+      await flagAttention(`Writing the ${format} post for "${entry.topic}" failed (${err.code || err.message}); nothing was scheduled.`);
+      continue;
+    }
+    let quality = evaluatePostQuality({
+      caption: draft.caption, format, recentTexts: [...recentTexts, ...plannedTexts],
+    });
+    if (!quality.pass && deps.rewritePost) {
+      try {
+        const rewritten = await deps.rewritePost(env, {
+          draft, format, topic: entry.topic, category: entry.category,
+          brandVoice: owner?.brand_voice || '', knowledge,
+          issues: quality.issues, avoidCaptions: [...recentTexts, ...plannedTexts],
+        });
+        const rewrittenQuality = evaluatePostQuality({
+          caption: rewritten.caption, format, recentTexts: [...recentTexts, ...plannedTexts],
+        });
+        if (rewrittenQuality.score > quality.score) {
+          draft = rewritten;
+          quality = rewrittenQuality;
+        }
+      } catch (err) {
+        await logEvent(db, {
+          level: 'warn', event: 'strategy.rewrite_failed',
+          message: `Quality rewrite failed for "${entry.topic}": ${err.message}`,
+        }).catch(() => {});
+      }
+    }
+    if (!quality.pass) {
+      await flagAttention(
+        `Generated ${format} post "${entry.topic}" did not pass quality control `
+        + `(score ${quality.score}/100, ${quality.wordCount} words vs target `
+        + `${target.minWords}–${target.maxWords}: ${quality.issues.join('; ')}), so it was not scheduled.`,
+      );
+      continue;
+    }
+    plannedTexts.push(`${entry.topic}\n${draft.caption}`);
 
     const category = categoryIds.includes(entry.category) ? entry.category : 'ai-education';
     const item = await deps.createContentItem(env, {
-      title: entry.title,
+      title: draft.title || entry.title,
       topic: entry.topic,
       category,
-      caption: entry.caption,
-      hashtags: entry.hashtags,
+      caption: draft.caption,
+      hashtags: draft.hashtags?.length ? draft.hashtags : entry.hashtags,
       platforms: ['facebook'],
       scheduledAt: slotDef.scheduledAt,
       mediaRequirement: entry.media === 'video' ? 'video' : 'none',
+      contentFormat: format,
+      targetWordMin: target.minWords,
+      targetWordMax: target.maxWords,
+      wordCount: quality.wordCount,
+      qualityScore: quality.score,
     }, { actor: 'strategy' });
 
     // Hybrid approval: promotional-type or APPROVAL-classified content waits
@@ -534,9 +626,23 @@ export async function generatePlan(env, deps, { days = 3, startDate = null, now 
       .bind(entry.topic, entry.rationale, entry.seriesKey, entry.contentType,
         slotStatus, item.id, nowIso(), slotId)
       .run();
+    // Long-form metadata (migration 0004); best-effort so a pre-migration
+    // database never blocks scheduling.
+    try {
+      await db
+        .prepare(
+          `UPDATE content_plan_slots SET content_format = ?, target_word_min = ?,
+             target_word_max = ?, word_count = ?, quality_score = ? WHERE id = ?`,
+        )
+        .bind(format, target.minWords, target.maxWords, quality.wordCount, quality.score, slotId)
+        .run();
+    } catch { /* pre-migration database: metadata is optional */ }
     created.push({
       planDate: slotDef.planDate, slot: slotDef.slot, scheduledAt: slotDef.scheduledAt,
       topic: entry.topic, contentType: entry.contentType, status,
+      format, wordCount: quality.wordCount,
+      targetWordMin: target.minWords, targetWordMax: target.maxWords,
+      qualityScore: quality.score,
       contentItemId: item.id, imageAttached, videoRequired: entry.media === 'video',
     });
   }

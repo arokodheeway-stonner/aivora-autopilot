@@ -21,8 +21,9 @@ import { canTransition, classifyContent } from './publishing/classify.js';
 import { idempotencyKey } from './scheduler/eligibility.js';
 import { publishContentItem, runScheduler } from './scheduler/run.js';
 import {
-  detectRepetition, generateCaptions, generateImage, generateStrategyPlanText,
-  getAiConfig, normalizeHashtags, suggestCommentReply, testAiConnection,
+  detectRepetition, generateCaptions, generateImage, generateLongFormPost,
+  generateStrategyPlanText, getAiConfig, normalizeHashtags, rewritePost,
+  suggestCommentReply, testAiConnection,
 } from './ai/provider.js';
 import {
   ensureAutonomousPlan, generatePlan, getKnowledge, normalizePostingTimes,
@@ -201,6 +202,15 @@ async function createContentItem(env, input, { forceStatus = null, actor = 'owne
     contentId: id,
     metadata: { actor, category, platforms },
   });
+  if (input.contentFormat) {
+    try {
+      await db.prepare(
+      `UPDATE content_items SET content_format = ?, target_word_min = ?,
+         target_word_max = ?, word_count = ?, quality_score = ? WHERE id = ?`,
+    ).bind(input.contentFormat, input.targetWordMin ?? null, input.targetWordMax ?? null,
+        input.wordCount ?? null, input.qualityScore ?? null, id).run();
+    } catch { /* pre-migration database: metadata is optional */ }
+  }
   const row = await db.prepare('SELECT * FROM content_items WHERE id = ?').bind(id).first();
   const created = mapContent(row);
   if (created.mediaStatus === 'waiting_for_video') await notifyVideoRequired(db, created);
@@ -412,7 +422,7 @@ async function handleUpdateContent(request, env, id) {
     title: optionalString(body, 'title', 500) ?? current.title,
     topic: optionalString(body, 'topic', 500) ?? current.topic,
     category: optionalString(body, 'category', 100) ?? current.category,
-    caption: optionalString(body, 'caption', 10_000) ?? current.caption,
+    caption: optionalString(body, 'caption', 16_000) ?? current.caption,
     platforms: validatePlatforms(body.platforms !== undefined ? body.platforms : current.platforms),
     hashtags: body.hashtags !== undefined ? normalizeHashtags(body.hashtags) : current.hashtags,
     imageUrl: body.imageUrl !== undefined ? validateOptionalUrl(body.imageUrl, 'imageUrl') : current.imageUrl,
@@ -569,6 +579,9 @@ async function handleAiGenerate(request, env) {
     count,
     brandVoice: owner?.brand_voice || '',
     avoidCaptions: avoid,
+    format: optionalString(body, 'format', 50),
+    contentType: optionalString(body, 'contentType', 50),
+    knowledge: await getKnowledge(env.DB).catch(() => null),
   });
 
   const items = [];
@@ -588,6 +601,10 @@ async function handleAiGenerate(request, env) {
       const saved = await createContentItem(env, {
         title: draft.title, topic, category, caption: draft.caption, hashtags: draft.hashtags,
         platforms: body.platforms,
+        contentFormat: draft.format, wordCount: draft.wordCount,
+        qualityScore: draft.quality?.score,
+        targetWordMin: draft.quality?.target?.minWords,
+        targetWordMax: draft.quality?.target?.maxWords,
       });
       entry.id = saved.id;
       entry.status = saved.status;
@@ -1281,6 +1298,7 @@ async function handleAssistantTask(request, env) {
         topic, category, count,
         brandVoice: owner?.brand_voice || '',
         avoidCaptions: await recentCaptions(env),
+        knowledge: await getKnowledge(env.DB).catch(() => null),
       });
       const created = [];
       for (const draft of drafts) {
@@ -1289,6 +1307,10 @@ async function handleAssistantTask(request, env) {
         created.push(await createContentItem(env, {
           title: draft.title, topic, category, caption: draft.caption, hashtags: draft.hashtags,
           mediaRequirement: needsVideo ? 'video' : 'none',
+          contentFormat: draft.format, wordCount: draft.wordCount,
+          qualityScore: draft.quality?.score,
+          targetWordMin: draft.quality?.target?.minWords,
+          targetWordMax: draft.quality?.target?.maxWords,
         }, { forceStatus: promotional ? 'PENDING_APPROVAL' : 'DRAFT', actor: 'assistant' }));
       }
       resultText = (promotional
@@ -1348,6 +1370,8 @@ function strategyDeps() {
   return {
     createContentItem,
     generatePlanText: generateStrategyPlanText,
+    generatePost: generateLongFormPost,
+    rewritePost,
     generateImageForPost,
     aiConfigured: async (env) => Boolean((await getAiConfig(env)).groqConfigured),
     imageConfigured: async (env) => {

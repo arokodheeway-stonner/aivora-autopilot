@@ -370,3 +370,15 @@ CREATE TABLE IF NOT EXISTS content_plan_slots (
 CREATE INDEX IF NOT EXISTS idx_plan_slots_date ON content_plan_slots(plan_date, slot);
 CREATE INDEX IF NOT EXISTS idx_plan_slots_status ON content_plan_slots(status, scheduled_at);
 CREATE INDEX IF NOT EXISTS idx_plan_slots_content ON content_plan_slots(content_item_id);
+
+-- Long-form content quality metadata (migration 0004).
+ALTER TABLE content_items ADD COLUMN content_format TEXT NOT NULL DEFAULT '';
+ALTER TABLE content_items ADD COLUMN target_word_min INTEGER;
+ALTER TABLE content_items ADD COLUMN target_word_max INTEGER;
+ALTER TABLE content_items ADD COLUMN word_count INTEGER;
+ALTER TABLE content_items ADD COLUMN quality_score INTEGER;
+ALTER TABLE content_plan_slots ADD COLUMN content_format TEXT NOT NULL DEFAULT '';
+ALTER TABLE content_plan_slots ADD COLUMN target_word_min INTEGER;
+ALTER TABLE content_plan_slots ADD COLUMN target_word_max INTEGER;
+ALTER TABLE content_plan_slots ADD COLUMN word_count INTEGER;
+ALTER TABLE content_plan_slots ADD COLUMN quality_score INTEGER;

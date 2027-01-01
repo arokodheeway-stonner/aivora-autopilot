@@ -8,6 +8,11 @@
 
 import { decryptSecret } from '../crypto.js';
 import { ApiError } from '../http.js';
+import {
+  buildWritingSystemPrompt, captionSimilarity, evaluatePostQuality,
+  formatInstruction, knowledgeBlock, maxTokensForFormat, normalizeFormat,
+} from './writing.js';
+export { captionSimilarity } from './writing.js';
 
 export const GROQ_BASE_URL = 'https://api.groq.com/openai/v1';
 export const GROQ_DEFAULT_MODEL = 'openai/gpt-oss-120b';
@@ -174,38 +179,135 @@ export function normalizeHashtags(value) {
 }
 
 /**
- * Generate one or more caption drafts. Returns
- * [{ title, caption, hashtags }] straight from the provider.
+ * Generate one or more caption drafts with the long-form writing standard.
+ * Returns [{ title, caption, hashtags, format, wordCount, quality }].
+ * Format defaults by category (promotion -> promotional, announcement ->
+ * announcement, otherwise deep_educational); callers may pass format /
+ * contentType explicitly. One bounded QC rewrite is attempted when a
+ * single draft fails deterministic quality control.
  */
-export async function generateCaptions(env, { topic, category, platform, tone, count = 1, brandVoice = '', avoidCaptions = [] }) {
+export async function generateCaptions(env, {
+  topic, category, platform, tone, count = 1, brandVoice = '',
+  avoidCaptions = [], format, contentType, knowledge = null,
+}) {
+  const resolvedFormat = normalizeFormat(
+    format,
+    contentType || (category === 'promotion' ? 'promotional'
+      : category === 'announcement' ? 'announcement' : 'educational'),
+  );
   const system = [
-    'You write Facebook Page captions for AIVORA, an AI creator education brand.',
-    brandVoice ? `Brand voice: ${brandVoice}` : '',
-    'Write honest educational content. Never invent prices, discounts, guarantees, results, or announcements.',
-    'Respond with JSON only: {"items":[{"title":"...","caption":"...","hashtags":["tag1","tag2"]}]}',
-  ].filter(Boolean).join('\n');
+    buildWritingSystemPrompt({ brandVoice, knowledge }),
+    formatInstruction(resolvedFormat),
+    'Respond with JSON only: {"items":[{"title":"...","caption":"the full post text with paragraph breaks","hashtags":["tag1","tag2"]}]}',
+  ].join('\n');
   const user = [
-    `Create ${count} distinct post draft(s).`,
+    `Write ${count} distinct Facebook post(s) in full. Do not output your analysis or outline.`,
     topic ? `Topic: ${topic}` : '',
     category ? `Category: ${category}` : '',
     platform ? `Platform: ${platform}` : 'Platform: Facebook',
     tone ? `Tone: ${tone}` : '',
+    knowledgeBlock(knowledge),
     avoidCaptions.length
-      ? `Do not repeat or closely paraphrase these recent captions:\n${avoidCaptions.slice(0, 10).map((c) => `- ${String(c).slice(0, 200)}`).join('\n')}`
+      ? `Recent posts — do not repeat or closely paraphrase these topics, angles or openings:\n${avoidCaptions.slice(0, 10).map((c) => `- ${String(c).slice(0, 300)}`).join('\n')}`
       : '',
   ].filter(Boolean).join('\n');
 
   const { content } = await chatCompletion(
     env,
-    [
-      { role: 'system', content: system },
-      { role: 'user', content: user },
-    ],
-    { jsonMode: true },
+    [{ role: 'system', content: system }, { role: 'user', content: user }],
+    { jsonMode: true, maxTokens: maxTokensForFormat(resolvedFormat, count) },
+  );
+  let items = parseGeneratedJson(content);
+  if (!items.length) throw new ApiError(502, 'ai_invalid_response', 'AI provider returned no usable drafts');
+  items = items.slice(0, count).map((item) => ({
+    ...item,
+    format: resolvedFormat,
+    quality: evaluatePostQuality({ caption: item.caption, format: resolvedFormat, recentTexts: avoidCaptions }),
+  }));
+  // One bounded rewrite for a single failing draft (manual/assistant path).
+  if (items.length === 1 && !items[0].quality.pass) {
+    const rewritten = await rewritePost(env, {
+      draft: items[0], format: resolvedFormat, topic, category, brandVoice,
+      knowledge, issues: items[0].quality.issues, avoidCaptions,
+    }).catch(() => null);
+    if (rewritten && rewritten.quality.score > items[0].quality.score) items = [rewritten];
+  }
+  return items.map((item) => ({ ...item, wordCount: item.quality.wordCount }));
+}
+
+/**
+ * Write ONE full post for a planned slot (phase 2 of strategy planning:
+ * the plan call returns outlines only, so each long post gets its own
+ * Groq call with a full token budget instead of sharing one JSON blob).
+ * entry: { topic, title, contentType, format, outline, audience, takeaway,
+ *          seriesKey, rationale, category }
+ */
+export async function generateLongFormPost(env, {
+  entry, knowledge = null, brandVoice = '', recentTexts = [],
+}) {
+  const format = normalizeFormat(entry.format, entry.contentType);
+  const system = [
+    buildWritingSystemPrompt({ brandVoice, knowledge }),
+    formatInstruction(format),
+    'Respond with JSON only: {"title":"...","caption":"the full post text with paragraph breaks","hashtags":["tag1","tag2"]}',
+  ].join('\n');
+  const user = [
+    'Write the full Facebook post now. Do not output your analysis or outline.',
+    `Topic: ${entry.topic}`,
+    entry.title ? `Working title: ${entry.title}` : '',
+    entry.contentType ? `Content type: ${entry.contentType}` : '',
+    entry.category ? `Category: ${entry.category}` : '',
+    entry.seriesKey ? `Series: ${entry.seriesKey} (keep continuity with the series, do not repeat earlier parts)` : '',
+    entry.audience ? `Audience focus: ${entry.audience}` : '',
+    entry.takeaway ? `Reader takeaway/action: ${entry.takeaway}` : '',
+    entry.outline ? `Planned outline to develop:\n${entry.outline}` : '',
+    entry.rationale ? `Why this topic now: ${entry.rationale}` : '',
+    knowledgeBlock(knowledge),
+    recentTexts.length
+      ? `Recent/planned posts — do not repeat their topics, angles or openings:\n${recentTexts.slice(0, 12).map((c) => `- ${String(c).slice(0, 300)}`).join('\n')}`
+      : '',
+  ].filter(Boolean).join('\n');
+  const { content } = await chatCompletion(
+    env,
+    [{ role: 'system', content: system }, { role: 'user', content: user }],
+    { jsonMode: true, maxTokens: maxTokensForFormat(format) },
   );
   const items = parseGeneratedJson(content);
-  if (!items.length) throw new ApiError(502, 'ai_invalid_response', 'AI provider returned no usable drafts');
-  return items.slice(0, count);
+  if (!items.length) throw new ApiError(502, 'ai_invalid_response', 'Groq returned no usable post');
+  const item = items[0];
+  const quality = evaluatePostQuality({ caption: item.caption, format, recentTexts });
+  return { ...item, format, quality, wordCount: quality.wordCount };
+}
+
+/** One QC-driven rewrite of a weak draft. Bounded: callers invoke at most once. */
+export async function rewritePost(env, {
+  draft, format, topic = '', category = '', brandVoice = '',
+  knowledge = null, issues = [], avoidCaptions = [],
+}) {
+  const resolvedFormat = normalizeFormat(format, draft?.contentType);
+  const system = [
+    buildWritingSystemPrompt({ brandVoice, knowledge }),
+    formatInstruction(resolvedFormat),
+    'You are revising a weak draft. Fix every listed quality issue, keep the same topic and central idea, and write the complete improved post.',
+    'Respond with JSON only: {"title":"...","caption":"the full revised post text","hashtags":["tag1","tag2"]}',
+  ].join('\n');
+  const user = [
+    topic ? `Topic: ${topic}` : '',
+    category ? `Category: ${category}` : '',
+    `Quality issues to fix:\n${issues.map((i) => `- ${i}`).join('\n') || '- Improve depth, hook and clarity.'}`,
+    knowledgeBlock(knowledge),
+    `Draft to revise:\n${String(draft?.caption || '').slice(0, 12000)}`,
+  ].filter(Boolean).join('\n');
+  const { content } = await chatCompletion(
+    env,
+    [{ role: 'system', content: system }, { role: 'user', content: user }],
+    { jsonMode: true, maxTokens: maxTokensForFormat(resolvedFormat) },
+  );
+  const items = parseGeneratedJson(content);
+  if (!items.length) throw new ApiError(502, 'ai_invalid_response', 'Groq returned no usable rewrite');
+  const item = items[0];
+  const quality = evaluatePostQuality({ caption: item.caption, format: resolvedFormat, recentTexts: avoidCaptions });
+  return { ...item, format: resolvedFormat, quality, wordCount: quality.wordCount };
 }
 
 export async function suggestCommentReply(env, { comment, platform, brandVoice = '' }) {
@@ -224,26 +326,6 @@ export async function suggestCommentReply(env, { comment, platform, brandVoice =
 }
 
 // --- Repetition detection (pure) -------------------------------------------
-
-function wordSet(text) {
-  return new Set(
-    String(text || '')
-      .toLowerCase()
-      .replace(/[^a-z0-9\s]/g, ' ')
-      .split(/\s+/)
-      .filter((w) => w.length > 2),
-  );
-}
-
-/** Jaccard similarity of word sets, 0..1. */
-export function captionSimilarity(a, b) {
-  const setA = wordSet(a);
-  const setB = wordSet(b);
-  if (!setA.size || !setB.size) return 0;
-  let intersection = 0;
-  for (const word of setA) if (setB.has(word)) intersection += 1;
-  return intersection / (setA.size + setB.size - intersection);
-}
 
 /**
  * detectRepetition(caption, existingCaptions, threshold=0.6)
@@ -344,7 +426,7 @@ export async function generateStrategyPlanText(env, { system, user }) {
       { role: 'system', content: system },
       { role: 'user', content: user },
     ],
-    { jsonMode: true, maxTokens: 4000 },
+    { jsonMode: true, maxTokens: 3000 }, // outline-only plan; posts written per-slot
   );
   return content;
 }

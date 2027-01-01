@@ -15,7 +15,7 @@ import {
 // fetch. No network, nothing published for real.
 function makeDb() {
   const sqlite = new DatabaseSync(':memory:');
-  for (const f of ['0001_init.sql', '0002_media.sql', '0003_strategy.sql']) {
+  for (const f of ['0001_init.sql', '0002_media.sql', '0003_strategy.sql', '0004_longform.sql']) {
     sqlite.exec(readFileSync(new URL(`../../database/migrations/${f}`, import.meta.url), 'utf8'));
   }
   return {
@@ -57,19 +57,54 @@ async function makeEnv(overrides = {}) {
 }
 
 function entry(slot, overrides = {}) {
+  const formats = { morning: 'deep_educational', afternoon: 'tutorial', night: 'engagement_question' };
   return {
     slot,
     topic: `Consistent characters part ${slot}`,
     title: `Consistent characters: ${slot}`,
-    caption: `A practical ${slot} lesson about keeping AI characters consistent across scenes.`,
+    outline: `Hook about ${slot} character consistency; central idea; sections; example; conclusion and question.`,
+    audience: 'Beginner AI creators',
+    takeaway: 'Keep one character recognisable across scenes',
     hashtags: ['AivoraAcademy'],
     category: 'ai-education',
-    contentType: 'educational',
+    contentType: slot === 'night' ? 'discussion' : 'educational',
+    format: formats[slot],
     seriesKey: 'consistent-characters',
     rationale: 'Next logical step in the series',
     media: 'none',
     ...overrides,
   };
+}
+
+let postCounter = 0;
+// Deterministic quality-passing caption at the requested target length,
+// with enough unique vocabulary per call to stay non-repetitive.
+function mockCaption(promptText) {
+  postCounter += 1;
+  const n = postCounter;
+  const m = promptText.match(/Target length: (\d+)–(\d+) words/);
+  const target = m ? Number(m[1]) + 40 : 200;
+  const pools = [
+    'character sheet reference pose expression wardrobe hairstyle continuity',
+    'prompt wording lighting camera angle background mood colour palette',
+    'scene planning storyboard dialogue emotion pacing audience attention',
+    'practice routine review compare adjust refine publish learn repeat',
+    'beginner creator phone laptop internet patience curiosity courage focus',
+    'story family drama mystery dialogue tension kindness lesson memory',
+  ];
+  const paras = [`A recognisable character can carry an entire story, and part ${n} shows why consistency matters for beginners.`];
+  let words = paras[0].split(/\s+/).length;
+  let i = 0;
+  while (words < target - 30) {
+    const pool = pools[(i + n) % pools.length].split(' ');
+    const uniquePool = pool.map((w) => `${w}${n}`).join(' ');
+    const sent = `Step ${i + 1} for creator${n} explores ${uniquePool} with example${n}x${i} detail${n}y${i} practice${n}z${i} and a clear practical observation${n} about building${n} skill${n} gradually${n} over time${n}.`;
+    paras.push(sent + ' ' + sent.replaceAll(`creator${n}`, `learner${n}`).replaceAll('Step', 'Stage'));
+    words += paras[paras.length - 1].split(/\s+/).length;
+    i += 1;
+  }
+  paras.push('Try this small step in your next scene today. What do you think — which detail will you fix first? Comment below and share your experience with other creators.');
+  return paras.join('\n\n');
 }
 
 beforeEach(async () => {
@@ -80,6 +115,14 @@ beforeEach(async () => {
     const u = String(url);
     fetchCalls.push({ url: u, method: init.method || 'GET' });
     if (u.includes('/chat/completions')) {
+      const bodyText = String(init.body || '');
+      if (bodyText.includes('Write the full Facebook post') || bodyText.includes('revising a weak draft')) {
+        return Response.json({
+          choices: [{ message: { content: JSON.stringify({
+            title: 'Generated post', caption: mockCaption(bodyText), hashtags: ['AivoraAcademy'],
+          }) } }],
+        });
+      }
       return Response.json({
         choices: [{ message: { content: JSON.stringify({
           summary: 'A connected series.',
@@ -131,7 +174,7 @@ test('plan parsing and morning/afternoon/night sequencing', () => {
   assert.equal(assigned.get('2027-01-02|morning').slot, 'morning');
   assert.equal(assigned.get('2027-01-02|night').slot, 'night');
   assert.throws(() => parsePlanJson('not json'), /unparseable/);
-  assert.equal(isRepetitive(plan.entries[0], [`${plan.entries[0].topic}\n${plan.entries[0].caption}`]), true);
+  assert.equal(isRepetitive(plan.entries[0], [`${plan.entries[0].topic}\n${plan.entries[0].outline}`]), true);
 });
 
 test('facebook-only: instagram stripped on create, rejected when alone', async () => {
@@ -178,15 +221,15 @@ test('knowledge profile + plan generation schedules routine, holds promo for app
   await saveKnowledge();
   planEntries = [
     entry('morning'),
-    entry('afternoon', { topic: 'Apply character sheets', caption: 'Apply a character sheet step by step in your next scene today.' }),
+    entry('afternoon', { topic: 'Apply character sheets', outline: 'Apply a character sheet step by step in your next scene today.' }),
     entry('night', {
       topic: 'Academy enrolment', title: 'Join the Academy',
-      caption: 'Enrol in the Academy course this week and learn with us.',
-      category: 'promotion', contentType: 'promotional',
+      outline: 'Invite beginners to enrol and learn with us; only knowledge-base facts.',
+      category: 'promotion', contentType: 'promotional', format: 'promotional',
     }),
-    entry('morning', { topic: 'Prompt basics two', caption: 'Prompt basics for beginners: subject, action, lighting, mood.' }),
-    entry('afternoon', { topic: 'Prompt practice two', caption: 'Practise one prompt change at a time and compare results carefully.' }),
-    entry('night', { topic: 'Prompt discussion two', caption: 'Which prompt detail changed your image most? Share below.' }),
+    entry('morning', { topic: 'Prompt basics two', outline: 'Prompt basics for beginners: subject, action, lighting, mood.' }),
+    entry('afternoon', { topic: 'Prompt practice two', outline: 'Practise one prompt change at a time and compare results carefully.' }),
+    entry('night', { topic: 'Prompt discussion two', outline: 'Which prompt detail changed your image most? Share below.' }),
   ];
   const res = await call('POST', '/api/strategy/plan/generate', { days: 2 });
   assert.equal(res.status, 201, await res.clone().text());
@@ -199,7 +242,7 @@ test('knowledge profile + plan generation schedules routine, holds promo for app
   ).all();
   assert.ok(rows.every((r) => r.platforms_json === '["facebook"]'));
   const promo = rows.find((r) => r.classification === 'APPROVAL');
-  assert.ok(promo, 'promo classified APPROVAL');
+  assert.ok(promo, 'promo classified APPROVAL: ' + JSON.stringify(data));
   assert.equal(promo.status, 'PENDING_APPROVAL');
   assert.equal(promo.slot_status, 'pending_approval');
   assert.ok(rows.some((r) => r.status === 'SCHEDULED' && r.classification === 'AUTO'));
@@ -221,8 +264,8 @@ test('knowledge profile + plan generation schedules routine, holds promo for app
 test('video slot is VIDEO REQUIRED and never auto-generated', async () => {
   await saveKnowledge();
   planEntries = [entry('morning', { media: 'video', topic: 'Watch this workflow' }),
-    entry('afternoon', { topic: 'Workflow steps', caption: 'Break the workflow into small repeatable steps for beginners.' }),
-    entry('night', { topic: 'Workflow question', caption: 'Which workflow step slows you down most? Tell us below.' })];
+    entry('afternoon', { topic: 'Workflow steps', outline: 'Break the workflow into small repeatable steps for beginners.' }),
+    entry('night', { topic: 'Workflow question', outline: 'Which workflow step slows you down most? Tell us below.' })];
   const res = await call('POST', '/api/strategy/plan/generate', { days: 2 });
   assert.equal(res.status, 201, await res.clone().text());
   const slot = db.sqlite.prepare(
@@ -244,10 +287,10 @@ test('repetitive planned post is flagged needs_attention, not scheduled', async 
   db.sqlite.prepare(
     `INSERT INTO content_items (id, title, topic, category, platforms_json, caption, status, published_at)
      VALUES ('cnt_pub', ?, ?, 'ai-education', '["facebook"]', ?, 'PUBLISHED', datetime('now'))`,
-  ).run(repeated.title, repeated.topic, repeated.caption);
+  ).run(repeated.title, repeated.topic, repeated.outline);
   planEntries = [repeated,
-    entry('afternoon', { topic: 'Fresh angle on lighting', caption: 'Lighting choices that make AI scenes feel warm and real.' }),
-    entry('night', { topic: 'Lighting discussion', caption: 'Do you prefer warm or cool lighting in family scenes?' })];
+    entry('afternoon', { topic: 'Fresh angle on lighting', outline: 'Lighting choices that make AI scenes feel warm and real.' }),
+    entry('night', { topic: 'Lighting discussion', outline: 'Do you prefer warm or cool lighting in family scenes?' })];
   const res = await call('POST', '/api/strategy/plan/generate', { days: 2 });
   assert.equal(res.status, 201, await res.clone().text());
   const data = await res.json();

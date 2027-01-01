@@ -174,6 +174,16 @@
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeModal(); });
 
   /* Content card, shared by dashboard / content / approvals / calendar. */
+  function formatLabel(item) {
+    if (!item) return "";
+    var fmt = item.contentFormat || item.format || "";
+    var words = item.wordCount;
+    if (!fmt && !words) return "";
+    var label = fmt ? fmt.replace(/_/g, " ") : "post";
+    var target = (item.targetWordMin && item.targetWordMax)
+      ? " (target " + item.targetWordMin + "–" + item.targetWordMax + ")" : "";
+    return label + (words ? " · " + words + " words" + target : "");
+  }
   function contentCard(item, opts) {
     opts = opts || {};
     var img = safeUrl(item.imageUrl);
@@ -205,7 +215,8 @@
       '<button type="button" class="btn btn-danger btn-sm" data-act="cancel" data-id="' + esc(item.id) + '">Cancel</button></div>';
     return '<article class="card list-item">' + thumb + '<div class="item-main">' +
       '<div class="row-between"><span class="item-title">' + esc(item.title || item.topic || "Untitled post") + "</span>" + statusBadge(item.status) + "</div>" +
-      '<p class="small muted">' + esc(platformLabel(item.platforms)) + (item.category ? " · " + esc(item.category) : "") + " · " + esc(when) + "</p>" +
+      '<p class="small muted">' + esc(platformLabel(item.platforms)) + (item.category ? " · " + esc(item.category) : "") + " · " + esc(when) +
+      (formatLabel(item) ? " · " + esc(formatLabel(item)) : "") + "</p>" +
       (item.caption ? '<p class="caption-preview clamp">' + esc(item.caption) + "</p>" : "") +
       (item.hashtags ? '<p class="small" style="color:var(--teal-dark)">' + esc(Array.isArray(item.hashtags) ? item.hashtags.join(" ") : item.hashtags) + "</p>" : "") +
       classification + mediaBadge +
@@ -253,7 +264,9 @@
     var img = safeUrl(item.imageUrl), vid = safeUrl(item.videoUrl);
     openModal(
       '<div class="row-between"><h2>' + esc(item.title || item.topic || "Post preview") + "</h2>" + statusBadge(item.status) + "</div>" +
-      '<p class="small muted">' + esc(platformLabel(item.platforms)) + (item.category ? " · " + esc(item.category) : "") + "</p>" +
+      '<p class="small muted">' + esc(platformLabel(item.platforms)) + (item.category ? " · " + esc(item.category) : "") +
+      (formatLabel(item) ? " · " + esc(formatLabel(item)) : "") +
+      (item.qualityScore != null ? " · quality " + esc(item.qualityScore) + "/100" : "") + "</p>" +
       (img ? '<img class="preview" src="' + esc(img) + '" alt="Post image">' : "") +
       (vid ? '<video class="preview" src="' + esc(vid) + '" controls preload="metadata" playsinline></video>' : "") +
       (item.waitingForVideo || item.mediaStatus === "waiting_for_video"
@@ -962,7 +975,8 @@
         esc(new Date(found.scheduledAt).toLocaleTimeString("en-GB", { timeZone: state.timezone, hour: "numeric", minute: "2-digit" })) +
         '</strong><p class="small">' + esc(found.topic || found.contentTitle || "Planned post") + "</p>" +
         '<p class="small muted">' + esc(String(slotStatus || "").replace(/_/g, " ")) +
-        (found.contentType ? " · " + esc(found.contentType) : "") + "</p></div>";
+        (found.contentType ? " · " + esc(found.contentType) : "") +
+        (formatLabel(found) ? " · " + esc(formatLabel(found)) : "") + "</p></div>";
     }).join("");
     var slotStrip = '<section class="mb"><h2 class="section-title">' + icon("sparkles") +
       " Daily slots · " + esc(cursor.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })) +
@@ -1735,7 +1749,9 @@
         "</span>" + statusBadge(status) + "</div>" +
         '<p class="small muted">' + esc(slot.planDate) + " · " + esc(slot.slot) + " · " +
         esc(fmtDate(slot.scheduledAt)) + (slot.contentType ? " · " + esc(slot.contentType) : "") +
-        (slot.seriesKey ? " · series: " + esc(slot.seriesKey) : "") + "</p>" +
+        (slot.seriesKey ? " · series: " + esc(slot.seriesKey) : "") +
+        (formatLabel(slot) ? " · " + esc(formatLabel(slot)) : "") +
+        (slot.qualityScore != null ? " · quality " + esc(slot.qualityScore) + "/100" : "") + "</p>" +
         (slot.rationale ? '<p class="small"><strong>Why:</strong> ' + esc(slot.rationale) + "</p>" : "") +
         (slot.contentItemId ? '<p class="mt"><a class="btn btn-ghost btn-sm" href="#/create?id=' +
           encodeURIComponent(slot.contentItemId) + '">Review / edit post</a></p>' : "") +

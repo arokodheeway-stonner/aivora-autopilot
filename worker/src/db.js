@@ -69,6 +69,12 @@ export function mapContent(row) {
     status: row.status,
     scheduledAt: row.scheduled_at,
     publishedAt: row.published_at,
+    contentFormat: row.content_format || '',
+    targetWordMin: row.target_word_min ?? null,
+    targetWordMax: row.target_word_max ?? null,
+    wordCount: row.word_count ?? (row.caption
+      ? String(row.caption).trim().split(/\s+/).filter(Boolean).length : 0),
+    qualityScore: row.quality_score ?? null,
     classification: row.classification,
     classificationReason: row.classification_reason,
     approvedAt: row.approved_at,
