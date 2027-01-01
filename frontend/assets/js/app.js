@@ -1634,7 +1634,7 @@
         '<label for="newPassword">New password</label><input id="newPassword" type="password" autocomplete="new-password" minlength="8" required>' +
         '<p class="mt"><button type="submit" class="btn btn-coral" id="passwordBtn">Change password</button></p></form></section>' +
       '<section class="card"><h2>About / how Autopilot decides</h2>' +
-        '<p class="small">AIVORA AUTOPILOT is your private owner dashboard. Routine educational posts may auto-publish; promotions, pricing and sensitive content always need your approval. That hybrid rule is enforced by the Worker and is never bypassed. Statistics come only from your database and official Meta responses — unavailable numbers are labelled, never invented.</p><p class="small"><a href="../privacy-policy/" target="_blank" rel="noopener">Privacy Policy</a></p></section>' +
+        '<p class="small">AIVORA AUTOPILOT is your private owner dashboard. Routine educational posts may auto-publish; promotions, pricing and sensitive content always need your approval. That hybrid rule is enforced by the Worker and is never bypassed. Statistics come only from your database and official Meta responses — unavailable numbers are labelled, never invented.</p><p class="small"><a href="privacy-policy/" target="_blank" rel="noopener">Privacy Policy</a></p></section>' +
       '<section class="card"><h2>Session</h2><p class="muted">Logged in as <strong>' + esc(API.username() || "owner") + "</strong>.</p>" +
         '<p class="mt"><button type="button" class="btn btn-ghost" id="logoutBtnSettings">Log out</button></p></section>' +
       "</div>";
