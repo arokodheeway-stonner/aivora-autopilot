@@ -21,9 +21,13 @@ import { canTransition, classifyContent } from './publishing/classify.js';
 import { idempotencyKey } from './scheduler/eligibility.js';
 import { publishContentItem, runScheduler } from './scheduler/run.js';
 import {
-  detectRepetition, generateCaptions, generateImage, getAiConfig, normalizeHashtags,
-  suggestCommentReply, testAiConnection,
+  detectRepetition, generateCaptions, generateImage, generateStrategyPlanText,
+  getAiConfig, normalizeHashtags, suggestCommentReply, testAiConnection,
 } from './ai/provider.js';
+import {
+  ensureAutonomousPlan, generatePlan, getKnowledge, normalizePostingTimes,
+  saveKnowledge, strategyOverview,
+} from './strategy/planner.js';
 import {
   createSignedUrl, deleteFromSupabase, isSupabaseConfigured, mediaStoragePath,
   requireSupabase, slugify, supabaseConfig, uploadToSupabase,
@@ -35,7 +39,9 @@ import {
 } from './meta/meta.js';
 import { getAnalyticsSummary, syncAnalytics } from './analytics/analytics.js';
 
-const PLATFORMS = ['facebook', 'instagram'];
+// Facebook ONLY (owner decision). Instagram is excluded from every
+// user-facing flow; legacy instagram values are stripped, never published to.
+const PLATFORMS = ['facebook'];
 
 // --- validation helpers -----------------------------------------------------
 
@@ -44,11 +50,16 @@ function validatePlatforms(value) {
   if (!Array.isArray(value) || !value.length) {
     throw new ApiError(400, 'validation_error', 'platforms must be a non-empty array');
   }
-  const platforms = [...new Set(value.map((p) => String(p).toLowerCase()))];
-  for (const platform of platforms) {
-    if (!PLATFORMS.includes(platform)) {
+  const requested = [...new Set(value.map((p) => String(p).toLowerCase()))];
+  for (const platform of requested) {
+    if (![...PLATFORMS, 'instagram', 'ig'].includes(platform)) {
       throw new ApiError(400, 'validation_error', `Unsupported platform: ${platform}`);
     }
+  }
+  // Strip legacy instagram: this app publishes to Facebook only.
+  const platforms = requested.filter((platform) => PLATFORMS.includes(platform));
+  if (!platforms.length) {
+    throw new ApiError(400, 'validation_error', 'Autopilot publishes to Facebook only; platforms must include "facebook"');
   }
   return platforms;
 }
@@ -223,8 +234,9 @@ function settingsView(row, aiConfig, env = {}) {
       bucket: supabaseConfig(env).bucket,
       bucketPublic: supabaseConfig(env).bucketPublic,
     },
-    defaultPlatforms: extra.defaultPlatforms || [...PLATFORMS],
-    postingTimes: extra.postingTimes || [],
+    defaultPlatforms: [...PLATFORMS],
+    autonomousEnabled: extra.autonomousEnabled === true,
+    postingTimes: normalizePostingTimes(extra.postingTimes),
     ai: {
       provider: aiConfig.provider,
       baseUrl: aiConfig.baseUrl,
@@ -342,7 +354,7 @@ async function handleDashboard(request, env) {
   const { results: recentPublished } = await db
     .prepare("SELECT * FROM content_items WHERE status = 'PUBLISHED' ORDER BY published_at DESC LIMIT 10")
     .all();
-  const { results: accounts } = await db.prepare('SELECT * FROM social_accounts').all();
+  const { results: accounts } = await db.prepare("SELECT * FROM social_accounts WHERE platform = 'facebook'").all();
   const unread = await db.prepare('SELECT COUNT(*) AS count FROM notifications WHERE is_read = 0').first();
   const aiConfig = await getAiConfig(env);
   return json(request, env, {
@@ -398,7 +410,7 @@ async function handleUpdateContent(request, env, id) {
     topic: optionalString(body, 'topic', 500) ?? current.topic,
     category: optionalString(body, 'category', 100) ?? current.category,
     caption: optionalString(body, 'caption', 10_000) ?? current.caption,
-    platforms: body.platforms !== undefined ? validatePlatforms(body.platforms) : current.platforms,
+    platforms: validatePlatforms(body.platforms !== undefined ? body.platforms : current.platforms),
     hashtags: body.hashtags !== undefined ? normalizeHashtags(body.hashtags) : current.hashtags,
     imageUrl: body.imageUrl !== undefined ? validateOptionalUrl(body.imageUrl, 'imageUrl') : current.imageUrl,
     videoUrl: body.videoUrl !== undefined ? validateOptionalUrl(body.videoUrl, 'videoUrl') : current.videoUrl,
@@ -460,6 +472,13 @@ async function handleContentAction(request, env, id, action) {
       await db
         .prepare("UPDATE content_items SET status = 'APPROVED', approved_at = ?, approved_by = 'owner', updated_at = ? WHERE id = ?")
         .bind(nowIso(), nowIso(), id)
+        .run();
+    } else if (row.status === 'FAILED') {
+      // Explicit manual retry: clear backoff/attempts so publish-now works
+      // even after automatic retries are exhausted.
+      await db
+        .prepare("UPDATE content_items SET status = 'APPROVED', retry_count = 0, next_retry_at = NULL, error = NULL, updated_at = ? WHERE id = ?")
+        .bind(nowIso(), id)
         .run();
     } else if (row.status === 'PENDING_APPROVAL') {
       throw new ApiError(403, 'approval_required', 'This content is pending approval and cannot be published');
@@ -598,9 +617,18 @@ async function handleSettings(request, env) {
   const owner = await getOwnerSettings(env.DB);
   const extra = parseJson(owner?.settings_json, {});
   if (body.defaultPlatforms !== undefined) extra.defaultPlatforms = validatePlatforms(body.defaultPlatforms);
+  if (body.autonomousEnabled !== undefined) extra.autonomousEnabled = body.autonomousEnabled === true;
   if (body.postingTimes !== undefined) {
-    if (!Array.isArray(body.postingTimes)) throw new ApiError(400, 'validation_error', 'postingTimes must be an array');
-    extra.postingTimes = body.postingTimes.map(String).slice(0, 24);
+    if (!body.postingTimes || typeof body.postingTimes !== 'object' || Array.isArray(body.postingTimes)) {
+      throw new ApiError(400, 'validation_error', 'postingTimes must be an object like {morning:"08:00",afternoon:"13:00",night:"19:00"}');
+    }
+    for (const slot of ['morning', 'afternoon', 'night']) {
+      const t = body.postingTimes[slot];
+      if (t !== undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(t))) {
+        throw new ApiError(400, 'validation_error', `postingTimes.${slot} must be HH:MM (24-hour)`);
+      }
+    }
+    extra.postingTimes = normalizePostingTimes({ ...normalizePostingTimes(extra.postingTimes), ...body.postingTimes });
   }
   const timezone = optionalString(body, 'timezone', 100) ?? owner?.timezone ?? 'Africa/Lagos';
   try {
@@ -736,13 +764,14 @@ async function handleMetaOAuthCallback(request, env, url) {
 }
 
 async function handleMetaAccounts(request, env) {
-  const { results } = await env.DB.prepare('SELECT * FROM social_accounts ORDER BY platform, created_at').all();
+  const { results } = await env.DB
+    .prepare("SELECT * FROM social_accounts WHERE platform = 'facebook' ORDER BY created_at")
+    .all();
   const accounts = (results || []).map(mapAccount);
   return json(request, env, {
     accounts,
-    pendingPages: accounts.filter((a) => a.platform === 'facebook' && !a.connected),
-    facebook: accounts.find((a) => a.platform === 'facebook' && a.connected) || null,
-    instagram: accounts.find((a) => a.platform === 'instagram' && a.connected) || null,
+    pendingPages: accounts.filter((a) => !a.connected),
+    facebook: accounts.find((a) => a.connected) || null,
   });
 }
 
@@ -755,14 +784,12 @@ async function handleMetaSelect(request, env) {
     .first();
   if (!page) throw new ApiError(404, 'not_found', 'That Page is not in the pending connections. Connect Meta again.');
   if (!page.encrypted_token) throw new ApiError(400, 'no_token', 'No stored token for that Page. Connect Meta again.');
-  const pageToken = await decryptSecret(env, page.encrypted_token);
 
   await env.DB.prepare("UPDATE social_accounts SET is_connected = 0, updated_at = ? WHERE platform = 'facebook'")
     .bind(nowIso()).run();
   await env.DB.prepare('UPDATE social_accounts SET is_connected = 1, updated_at = ? WHERE id = ?')
     .bind(nowIso(), page.id).run();
 
-  const instagram = null; // Facebook-only connection flow
   await logEvent(env.DB, {
     event: 'meta.account_selected',
     message: `Facebook Page ${page.name || pageId} selected`,
@@ -773,8 +800,6 @@ async function handleMetaSelect(request, env) {
   });
   return json(request, env, {
     facebook: { pageId, name: page.name, connected: true },
-    instagram,
-    instagramConnected: Boolean(instagram),
   });
 }
 
@@ -1121,7 +1146,7 @@ async function handleComments(request, env, url) {
   let source = 'stored';
   let syncError = null;
   const { results: accounts } = await env.DB
-    .prepare('SELECT * FROM social_accounts WHERE is_connected = 1')
+    .prepare("SELECT * FROM social_accounts WHERE is_connected = 1 AND platform = 'facebook'")
     .all();
   if (accounts?.length && url.searchParams.get('sync') !== '0') {
     for (const account of accounts) {
@@ -1150,13 +1175,12 @@ async function handleComments(request, env, url) {
       }
     }
   }
-  const platform = url.searchParams.get('platform');
   const { results } = await env.DB
     .prepare(
-      `SELECT * FROM social_comments ${platform ? 'WHERE platform = ?' : ''}
+      `SELECT * FROM social_comments WHERE platform = 'facebook'
        ORDER BY COALESCE(commented_at, created_at) DESC LIMIT ? OFFSET ?`,
     )
-    .bind(...(platform ? [platform.toLowerCase()] : []), limit, offset)
+    .bind(limit, offset)
     .all();
   const items = (results || []).map(mapComment);
   return json(request, env, { items, comments: items, source, syncError });
@@ -1228,7 +1252,7 @@ async function handleAssistantTask(request, env) {
       const lines = [
         `Last 7 days: ${summary.content.published} published, ${summary.content.scheduled} scheduled, ${summary.content.pendingApproval} pending approval, ${summary.content.failed} failed.`,
       ];
-      for (const platform of ['facebook', 'instagram']) {
+      for (const platform of ['facebook']) {
         const totals = summary.platforms[platform].totals;
         const known = Object.entries(totals).filter(([, v]) => v !== null);
         lines.push(known.length
@@ -1291,6 +1315,77 @@ async function handleAssistantTask(request, env) {
     .run();
   const row = await env.DB.prepare('SELECT * FROM agent_tasks WHERE id = ?').bind(taskId).first();
   return json(request, env, { task: mapTask(row) }, 201);
+}
+
+
+// --- AI strategy (autonomous content strategist) ----------------------------
+
+/** Generate a branded image, store it in Supabase and attach it to a post. */
+async function generateImageForPost(env, postId, prompt) {
+  requireSupabase(env);
+  const generated = await generateImage(env, { prompt, size: '1024x1024' });
+  const filename = `${slugify(prompt, 'generated-image')}.png`;
+  const path = mediaStoragePath({
+    mediaType: 'image', source: 'generated', filename, mimeType: generated.mimeType,
+    id: crypto.randomUUID(),
+  });
+  await uploadToSupabase(env, { path, body: generated.bytes, contentType: generated.mimeType });
+  const signed = await createSignedUrl(env, path, SIGNED_URL_PUBLISH_SECONDS).catch(() => ({ url: null }));
+  const row = await insertMediaRow(env, {
+    filename, url: signed.url, mimeType: generated.mimeType, mediaType: 'image',
+    sizeBytes: generated.bytes.length, source: 'generated', storageProvider: 'supabase',
+    storageBucket: supabaseConfig(env).bucket, storagePath: path,
+    uploadStatus: 'ready', generationStatus: 'ready', generationPrompt: prompt, postId,
+  });
+  await attachMediaToPost(env, postId, row);
+  return row;
+}
+
+function strategyDeps() {
+  return {
+    createContentItem,
+    generatePlanText: generateStrategyPlanText,
+    generateImageForPost,
+    aiConfigured: async (env) => Boolean((await getAiConfig(env)).apiKey),
+    imageConfigured: async (env) => {
+      const config = await getAiConfig(env);
+      return Boolean(config.apiKey && config.imageModel && isSupabaseConfigured(env));
+    },
+  };
+}
+
+async function handleStrategyKnowledge(request, env) {
+  if (request.method === 'GET') {
+    return json(request, env, { knowledge: await getKnowledge(env.DB) });
+  }
+  const body = await readJson(request);
+  const input = {};
+  for (const field of ['businessDescription', 'goals', 'projects', 'productsServices',
+    'targetAudience', 'links', 'materialsText', 'brandVoiceNotes']) {
+    const v = optionalString(body, field, 20000);
+    if (v !== undefined) input[field] = v;
+  }
+  const knowledge = await saveKnowledge(env.DB, input);
+  await logEvent(env.DB, { event: 'strategy.knowledge_saved', message: 'AI knowledge profile updated' });
+  return json(request, env, { knowledge });
+}
+
+async function handleStrategyPlan(request, env, url) {
+  const overview = await strategyOverview(env);
+  const aiConfig = await getAiConfig(env);
+  return json(request, env, {
+    ...overview,
+    aiConfigured: Boolean(aiConfig.apiKey),
+    imageConfigured: Boolean(aiConfig.apiKey && aiConfig.imageModel && isSupabaseConfigured(env)),
+  });
+}
+
+async function handleStrategyGenerate(request, env) {
+  const body = await readJson(request).catch(() => ({}));
+  const daysRaw = Number(body.days ?? 3);
+  const days = Number.isInteger(daysRaw) ? Math.min(Math.max(daysRaw, 1), 14) : 3;
+  const result = await generatePlan(env, strategyDeps(), { days });
+  return json(request, env, result, 201);
 }
 
 // --- router -----------------------------------------------------------------
@@ -1453,6 +1548,12 @@ async function route(request, env) {
   }
   if (path === '/api/assistant/tasks' && method === 'POST') return handleAssistantTask(request, env);
 
+  if (path === '/api/strategy/knowledge' && (method === 'GET' || method === 'PUT')) {
+    return handleStrategyKnowledge(request, env);
+  }
+  if (method === 'GET' && path === '/api/strategy/plan') return handleStrategyPlan(request, env, url);
+  if (method === 'POST' && path === '/api/strategy/plan/generate') return handleStrategyGenerate(request, env);
+
   throw new ApiError(404, 'not_found', 'Route not found');
 }
 
@@ -1466,8 +1567,14 @@ export default {
     }
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(
-      runScheduler(env).catch((err) => console.error('Scheduler failed:', err)),
-    );
+    ctx.waitUntil((async () => {
+      // Keep today + tomorrow planned (idempotent; skips when autonomous
+      // mode is off, paused, or AI/knowledge is unconfigured), then publish
+      // everything due. Emergency pause stops both planning and publishing.
+      const plan = await ensureAutonomousPlan(env, strategyDeps())
+        .catch((err) => ({ skipped: 'plan_failed', error: err.message }));
+      if (plan.planned) console.log(`Strategy planner created ${plan.planned} planned post(s)`);
+      await runScheduler(env);
+    })().catch((err) => console.error('Scheduler failed:', err)));
   },
 };

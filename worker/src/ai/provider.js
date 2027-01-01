@@ -142,7 +142,7 @@ export function normalizeHashtags(value) {
  */
 export async function generateCaptions(env, { topic, category, platform, tone, count = 1, brandVoice = '', avoidCaptions = [] }) {
   const system = [
-    'You write social media captions for AIVORA, an AI creator education brand.',
+    'You write Facebook Page captions for AIVORA, an AI creator education brand.',
     brandVoice ? `Brand voice: ${brandVoice}` : '',
     'Write honest educational content. Never invent prices, discounts, guarantees, results, or announcements.',
     'Respond with JSON only: {"items":[{"title":"...","caption":"...","hashtags":["tag1","tag2"]}]}',
@@ -151,7 +151,7 @@ export async function generateCaptions(env, { topic, category, platform, tone, c
     `Create ${count} distinct post draft(s).`,
     topic ? `Topic: ${topic}` : '',
     category ? `Category: ${category}` : '',
-    platform ? `Platform: ${platform}` : 'Platforms: Facebook and Instagram',
+    platform ? `Platform: ${platform}` : 'Platform: Facebook',
     tone ? `Tone: ${tone}` : '',
     avoidCaptions.length
       ? `Do not repeat or closely paraphrase these recent captions:\n${avoidCaptions.slice(0, 10).map((c) => `- ${String(c).slice(0, 200)}`).join('\n')}`
@@ -293,4 +293,21 @@ export async function generateImage(env, { prompt, size = '1024x1024' } = {}) {
     };
   }
   throw new ApiError(502, 'ai_invalid_response', 'AI image provider returned no image');
+}
+
+/**
+ * Raw JSON-mode completion for the content strategist. Throws
+ * ai_not_configured (503) when no provider key exists — never fabricates
+ * a plan. Parsing/validation lives in strategy/planner.js.
+ */
+export async function generateStrategyPlanText(env, { system, user }) {
+  const { content } = await chatCompletion(
+    env,
+    [
+      { role: 'system', content: system },
+      { role: 'user', content: user },
+    ],
+    { jsonMode: true, maxTokens: 4000 },
+  );
+  return content;
 }

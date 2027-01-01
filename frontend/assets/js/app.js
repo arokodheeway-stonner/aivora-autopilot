@@ -146,13 +146,10 @@
   }
   function platformLabel(platforms) {
     var list = Array.isArray(platforms) ? platforms : (platforms ? [platforms] : []);
-    var names = list.map(function (p) {
-      p = String(p).toLowerCase();
-      if (p === "facebook" || p === "fb") return "Facebook";
-      if (p === "instagram" || p === "ig") return "Instagram";
-      return p;
-    });
-    return names.length ? names.join(" + ") : "No platform set";
+    var names = list.map(function (p) { return String(p).toLowerCase(); })
+      .filter(function (p) { return p === "facebook" || p === "fb"; })
+      .map(function () { return "Facebook"; });
+    return names.length ? "Facebook" : "Facebook";
   }
   function pageHead(eyebrow, title, sub, actionsHtml) {
     return '<div class="row-between mb"><div><p class="eyebrow">' + esc(eyebrow) + "</p><h1>" + esc(title) + "</h1>" +
@@ -394,7 +391,7 @@
   function viewLogin(notice) {
     showAuth(authCard(
       '<p class="eyebrow">Welcome back</p><h1>Owner login</h1>' +
-      '<p class="muted">Your private dashboard for Facebook + Instagram automation.</p>' +
+      '<p class="muted">Your private dashboard for Facebook Page automation.</p>' +
       (notice ? '<div class="alert alert-warn">' + esc(notice) + "</div>" : "") +
       '<form id="loginForm"><label for="username">Username</label><input id="username" autocomplete="username" required>' +
       '<label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required>' +
@@ -493,7 +490,6 @@
       var failed = countOf("failed", "FAILED");
       var accounts = asArray(d.accounts);
       var fbList = accounts.filter(function (a) { return /facebook|fb/i.test(a.platform || ""); }); var fb = fbList.filter(function (a) { return a.connected; })[0] || fbList[0] || { platform: "facebook", connected: false };
-      var ig = accounts.filter(function (a) { return /instagram|ig/i.test(a.platform || ""); })[0] || { platform: "instagram", connected: false };
       var paused = !!ap.paused, enabled = ap.enabled !== false;
       updateAutopilotPill(ap);
       if (typeof pending === "number") { state.pendingApprovals = pending; updateApprovalsBadge(); }
@@ -508,18 +504,14 @@
       var engHtml;
       var totals = analytics && analytics.platforms ? analytics.platforms : null;
       var fbT = totals && totals.facebook ? totals.facebook.totals || {} : {};
-      var igT = totals && totals.instagram ? totals.instagram.totals || {} : {};
-      if (fmtNum(fbT.engagement) !== null || fmtNum(igT.engagement) !== null ||
-          fmtNum(fbT.reach) !== null || fmtNum(igT.reach) !== null) {
+      if (fmtNum(fbT.engagement) !== null || fmtNum(fbT.reach) !== null) {
         engHtml = '<div class="mini-stats">' +
-          '<div><p class="stat-label">FB engagement · 7d</p><p class="stat-num-sm">' + num(fbT.engagement) + "</p></div>" +
-          '<div><p class="stat-label">IG engagement · 7d</p><p class="stat-num-sm">' + num(igT.engagement) + "</p></div>" +
-          '<div><p class="stat-label">FB reach · 7d</p><p class="stat-num-sm">' + num(fbT.reach) + "</p></div>" +
-          '<div><p class="stat-label">IG reach · 7d</p><p class="stat-num-sm">' + num(igT.reach) + "</p></div></div>" +
+          '<div><p class="stat-label">Engagement · 7d</p><p class="stat-num-sm">' + num(fbT.engagement) + "</p></div>" +
+          '<div><p class="stat-label">Reach · 7d</p><p class="stat-num-sm">' + num(fbT.reach) + "</p></div></div>" +
           '<p class="field-hint">From stored Meta snapshots. “—” means Meta did not provide it.</p>';
       } else {
         engHtml = '<p><span class="pill pill-warn">Unavailable</span></p>' +
-          '<p class="small muted">No engagement data yet. Connect Facebook/Instagram and run an analytics sync — numbers are never estimated.</p>';
+          '<p class="small muted">No engagement data yet. Connect your Facebook Page and run an analytics sync — numbers are never estimated.</p>';
       }
       /* Recent activity derived only from real payload items. */
       var activity = recentPublished.map(function (i) {
@@ -584,7 +576,7 @@
           "</div></section></div>" +
         '<div class="grid grid-3 dash-bottom">' +
         '<section class="card">' + sectionHead("accounts", "Connected accounts", "#/accounts", "Manage") +
-          accountPill(fb) + accountPill(ig) + "</section>" +
+          accountPill(fb) + "</section>" +
         '<section class="card">' + sectionHead("chart", "Engagement", "#/analytics", "Analytics") + engHtml + "</section>" +
         '<section class="card">' + sectionHead("bell", "Recent activity", "#/notifications", "Notifications") +
           (activity.length
@@ -648,8 +640,7 @@
       if (editId) { appEl.innerHTML = pageHead("Create", "Edit content", "") + errorState(e, "create"); bindRetry(appEl); return; }
     }
     var item = existing || {};
-    var platforms = Array.isArray(item.platforms) ? item.platforms.map(function (p) { return String(p).toLowerCase(); }) : ["facebook", "instagram"];
-    function checked(names) { return platforms.some(function (p) { return names.indexOf(p) !== -1; }) ? " checked" : ""; }
+    var platforms = ["facebook"];
     appEl.innerHTML = pageHead("Create", editId ? "Edit content" : "Create content",
       "Promotions, pricing and sensitive posts are always held for your approval — Autopilot never bypasses that.") +
       '<div id="createAlert"></div><section class="card">' +
@@ -660,10 +651,9 @@
           return '<option value="' + esc(c.id) + '"' + (c.id === item.category ? " selected" : "") + ">" +
             esc(c.name || c.id) + (mode ? " (" + (mode === "AUTO" ? "auto" : "approval") + ")" : "") + "</option>";
         }).join("") + "</select></div>" +
-      '<div><label>Platforms</label><div class="check-row">' +
-        '<label><input type="checkbox" id="platFb"' + checked(["facebook", "fb"]) + "> Facebook</label>" +
-        '<label><input type="checkbox" id="platIg"' + checked(["instagram", "ig"]) + "> Instagram</label></div>" +
-        '<p class="field-hint">Tick both to post to Facebook + Instagram.</p></div>' +
+      '<div><label>Platform</label><div class="check-row">' +
+        '<span class="pill pill-teal">Facebook Page</span></div>' +
+        '<p class="field-hint">Autopilot publishes to your Facebook Page.</p></div>' +
       '<div><label for="tone">Tone</label><select id="tone">' + TONES.map(function (t) { return "<option>" + esc(t) + "</option>"; }).join("") + "</select></div></div>" +
       '<div class="row mt"><button type="button" class="btn btn-coral" id="generateBtn">' + icon("sparkles") + ' Generate with AI</button>' +
       '<button type="button" class="btn btn-ghost" id="regenBtn" hidden>' + icon("refresh") + ' Regenerate</button></div>' +
@@ -693,12 +683,7 @@
       (editId ? '<button type="button" class="btn btn-danger" id="deleteBtn">Delete</button>' : "") + "</div>" +
       '<p class="field-hint">Saving never publishes. “Submit for approval” sends it to your Approvals queue; classification (auto vs approval) is decided by the Worker and shown on the post.</p></section>';
 
-    function selectedPlatforms() {
-      var out = [];
-      if ($("#platFb").checked) out.push("facebook");
-      if ($("#platIg").checked) out.push("instagram");
-      return out;
-    }
+    function selectedPlatforms() { return ["facebook"]; }
     var attachedMediaId = item.mediaId || null;
     function payload() {
       return {
@@ -908,8 +893,12 @@
   }
   async function viewCalendar() {
     appEl.innerHTML = pageHead("Calendar", "Content calendar", "") + loading("Loading calendar…");
-    var items;
-    try { items = await fetchContent(); }
+    var items, planSlots = [];
+    try {
+      items = await fetchContent();
+      var planRes = await API.get("/api/strategy/plan").catch(function () { return null; });
+      planSlots = planRes ? asArray(planRes.plan) : [];
+    }
     catch (e) { appEl.innerHTML = pageHead("Calendar", "Content calendar", "") + errorState(e, "calendar"); bindRetry(appEl); return; }
     var byId = {}; items.forEach(function (i) { byId[i.id] = i; });
     var cursor = state.calCursor, mode = state.calMode, today = new Date();
@@ -961,9 +950,27 @@
         : emptyState("calendar", "Nothing on this day", "No posts are scheduled, published or created on this date.",
             '<p class="mt"><a class="btn btn-primary btn-sm" href="#/create">Create content</a></p>');
     }
+    var cursorDate = cursor.getFullYear() + "-" + String(cursor.getMonth() + 1).padStart(2, "0") + "-" + String(cursor.getDate()).padStart(2, "0");
+    var daySlots = ["morning", "afternoon", "night"].map(function (slotName) {
+      var found = planSlots.filter(function (x) { return x.planDate === cursorDate && x.slot === slotName; })[0];
+      var label = slotName.charAt(0).toUpperCase() + slotName.slice(1);
+      if (!found) {
+        return '<div class="card slot-card"><strong>' + label + '</strong><p class="small muted">No planned post</p></div>';
+      }
+      var slotStatus = found.contentStatus || found.status;
+      return '<div class="card slot-card" style="' + statusColour(slotStatus) + '"><strong>' + label + " · " +
+        esc(new Date(found.scheduledAt).toLocaleTimeString("en-GB", { timeZone: state.timezone, hour: "numeric", minute: "2-digit" })) +
+        '</strong><p class="small">' + esc(found.topic || found.contentTitle || "Planned post") + "</p>" +
+        '<p class="small muted">' + esc(String(slotStatus || "").replace(/_/g, " ")) +
+        (found.contentType ? " · " + esc(found.contentType) : "") + "</p></div>";
+    }).join("");
+    var slotStrip = '<section class="mb"><h2 class="section-title">' + icon("sparkles") +
+      " Daily slots · " + esc(cursor.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })) +
+      ' <span class="small muted">(' + esc(state.timezone) + ')</span></h2><div class="grid grid-3">' + daySlots + "</div></section>";
     appEl.innerHTML = pageHead("Calendar", "Content calendar",
       "Times shown in " + state.timezone + ". Tap a post to preview and act on it.",
       '<a class="btn btn-primary" href="#/create">' + icon("sparkles") + ' Create</a>') +
+      slotStrip +
       '<div class="row-between mb"><div class="row"><button type="button" class="btn btn-ghost btn-sm" id="calPrev" aria-label="Previous">' + icon("prev") + '</button>' +
       '<button type="button" class="btn btn-ghost btn-sm" id="calToday">Today</button>' +
       '<button type="button" class="btn btn-ghost btn-sm" id="calNext" aria-label="Next">' + icon("next") + '</button>' +
@@ -1267,9 +1274,9 @@
       loading("Loading analytics…");
     try {
       var d = await API.get("/api/analytics/summary?days=" + state.analyticsDays + "&live=0");
-      /* Worker shape: { days, platforms:{facebook:{totals,series},instagram:{...}},
+      /* Worker shape: { days, platforms:{facebook:{totals,series}},
          unavailable:["facebook.reach",...], live, content:{published,scheduled,
-         pendingApproval,failed}, generatedAt }. No d.metrics/bestPosts exist. */
+         pendingApproval,failed}, generatedAt }. */
       var platforms = d.platforms || {};
       var unavailable = asArray(d.unavailable).map(String);
       var labels = [["followers", "Followers"], ["reach", "Reach"], ["impressions", "Impressions"],
@@ -1302,7 +1309,7 @@
         '<div class="tabs" role="tablist">' + [7, 30, 90].map(function (days) {
           return '<button type="button" class="tab' + (state.analyticsDays === days ? " active" : "") + '" data-days="' + days + '">Last ' + days + " days</button>";
         }).join("") + "</div>" +
-        '<div class="grid grid-2 mb">' + platformCard("facebook", "Facebook") + platformCard("instagram", "Instagram") + "</div>" +
+        '<div class="mb">' + platformCard("facebook", "Facebook Page") + "</div>" +
         "<h2>Content</h2>" +
         '<div class="grid grid-4 mb">' +
           contentStat("Published", content.published, "#/content") +
@@ -1363,7 +1370,7 @@
             '<div class="row mt"><button type="button" class="btn btn-ghost btn-sm" data-suggest="' + esc(c.id) + '">' + icon("sparkles") + ' Suggest reply</button>' +
             '<button type="button" class="btn btn-primary btn-sm" data-send="' + esc(c.id) + '">Approve &amp; send reply</button></div></article>';
         }).join("") + "</div>"
-        : emptyState("comments", "No comments to review", "New Facebook and Instagram comments will appear here for your review."));
+        : emptyState("comments", "No comments to review", "New Facebook Page comments will appear here for your review."));
       $all("[data-suggest]").forEach(function (btn) {
         btn.addEventListener("click", async function () {
           busy(btn, true, "Thinking…");
@@ -1435,12 +1442,12 @@
 
   /* ---------- accounts (Meta) ---------- */
   async function viewAccounts(params) {
-    appEl.innerHTML = pageHead("Accounts", "Facebook & Instagram",
-      "Connect through official Meta OAuth. Autopilot only ever uses the Page and Instagram account you select.") + loading("Loading accounts…");
+    appEl.innerHTML = pageHead("Accounts", "Facebook Page",
+      "Connect through official Meta OAuth. Autopilot only ever uses the Facebook Page you select.") + loading("Loading accounts…");
     var accounts = [], pendingPages = [], loadError = null;
     try {
       var res = await API.get("/api/meta/accounts");
-      accounts = asArray(res.accounts || res);
+      accounts = asArray(res.accounts || res).filter(function (a) { return /facebook|fb/i.test(a.platform || ""); });
       pendingPages = asArray(res.pendingPages);
     } catch (e) { loadError = e; }
     var oauthNote = "";
@@ -1465,8 +1472,7 @@
     }
     var pendingCard = pendingPages.length
       ? '<section class="card mb"><h2>Select your Facebook Page</h2>' +
-        '<p class="muted small">Meta returned these Pages. Autopilot will use only the one you select, ' +
-        "plus its linked Instagram professional account if there is one.</p>" +
+        '<p class="muted small">Meta returned these Pages. Autopilot will use only the one you select.</p>' +
         '<div class="list">' + pendingPages.map(function (pg) {
           var pid = pg.pageId || pg.accountId || pg.id;
           return '<div class="switch-row"><div><strong>' + esc(pg.name || pid) + "</strong>" +
@@ -1474,16 +1480,16 @@
             '<button type="button" class="btn btn-primary btn-sm" data-select-page="' + esc(pid) + '">Select</button></div>';
         }).join("") + "</div></section>"
       : "";
-    appEl.innerHTML = pageHead("Accounts", "Facebook & Instagram",
-      "Connect through official Meta OAuth. Autopilot only ever uses the Page and Instagram account you select.") +
+    appEl.innerHTML = pageHead("Accounts", "Facebook Page",
+      "Connect through official Meta OAuth. Autopilot only ever uses the Facebook Page you select.") +
       '<section class="card mb"><h2>Connect with Meta</h2>' +
-      '<p class="muted">You will be redirected to Meta to approve access for your Facebook Page and linked Instagram professional account. ' +
+      '<p class="muted">You will be redirected to Meta to approve access for your Facebook Page. ' +
       "Meta app review may be required before publishing permissions work in production — if Meta refuses a permission, that is shown honestly, never worked around.</p>" +
-      '<p class="mt"><button type="button" class="btn btn-primary" id="metaConnectBtn">Connect Facebook + Instagram</button></p>' +
+      '<p class="mt"><button type="button" class="btn btn-primary" id="metaConnectBtn">Connect Facebook Page</button></p>' +
       '<div id="metaAlert">' + oauthNote + '</div></section>' + pendingCard +
       (loadError ? errorState(loadError, "accounts")
         : accounts.length ? '<div class="grid grid-2 mb">' + accounts.map(accountCard).join("") + "</div>"
-        : emptyState("accounts", "No accounts connected yet", "Use the Meta connect button above to link your Page and Instagram account.")) +
+        : emptyState("accounts", "No Page connected yet", "Use the Meta connect button above to link your Facebook Page.")) +
       '<section class="card"><h2>Select a Page by ID</h2>' +
       '<p class="muted small">If Meta returned several Pages and they are not listed above, paste the Page ID to select it.</p>' +
       '<form id="selectPageForm"><label for="pageId">Page ID</label><input id="pageId" required placeholder="e.g. 123456789012345">' +
@@ -1549,7 +1555,7 @@
       '<section class="card"><h2>Autopilot</h2>' +
         '<div class="switch-row"><div><strong>Autopilot enabled</strong><p class="small muted">Routine educational posts may publish automatically, per the category rules.</p></div>' +
         '<label class="switch"><input type="checkbox" id="autopilotEnabled"' + (s.autopilotEnabled ? " checked" : "") + ' aria-label="Autopilot enabled"><span></span></label></div>' +
-        '<div class="switch-row"><div><strong>Paused</strong><p class="small muted">Pause stops all automatic publishing immediately.</p></div>' +
+        '<div class="switch-row"><div><strong>Emergency pause</strong><p class="small muted">Stops all automatic publishing and planning immediately. Scheduled posts are kept, not deleted.</p></div>' +
         '<label class="switch"><input type="checkbox" id="autopilotPaused"' + (s.autopilotPaused ? " checked" : "") + ' aria-label="Autopilot paused"><span></span></label></div>' +
         '<label for="brandVoice">Brand voice</label>' +
         '<textarea id="brandVoice" rows="3" placeholder="e.g. Warm, practical, simple English for beginner AI creators.">' + esc(s.brandVoice || "") + "</textarea>" +
@@ -1558,6 +1564,15 @@
           tzOptions.map(function (tz) { return '<option' + (tz === state.timezone ? " selected" : "") + ">" + esc(tz) + "</option>"; }).join("") + "</select>" +
         '<p class="field-hint">Scheduling and dashboard dates use this timezone. Default: Africa/Lagos.</p>' +
         '<p class="mt"><button type="button" class="btn btn-primary" id="saveGeneralBtn">Save autopilot settings</button></p></section>' +
+      '<section class="card"><h2>Autonomous AI strategist</h2>' +
+        '<div class="switch-row"><div><strong>Autonomous planning</strong><p class="small muted">The AI studies your knowledge profile and recent posts, plans three connected Facebook posts a day, and schedules routine ones automatically. Promotions still need your approval. Needs an AI provider and a knowledge profile (AI Strategy).</p></div>' +
+        '<label class="switch"><input type="checkbox" id="autonomousEnabled"' + (s.autonomousEnabled ? " checked" : "") + ' aria-label="Autonomous planning"><span></span></label></div>' +
+        '<div class="grid grid-3">' +
+        '<div><label for="timeMorning">Morning post</label><input id="timeMorning" type="time" value="' + esc((s.postingTimes && s.postingTimes.morning) || "08:00") + '"></div>' +
+        '<div><label for="timeAfternoon">Afternoon post</label><input id="timeAfternoon" type="time" value="' + esc((s.postingTimes && s.postingTimes.afternoon) || "13:00") + '"></div>' +
+        '<div><label for="timeNight">Night post</label><input id="timeNight" type="time" value="' + esc((s.postingTimes && s.postingTimes.night) || "19:00") + '"></div></div>' +
+        '<p class="field-hint">Times are ' + esc(state.timezone) + '. Morning introduces a topic, afternoon shows how to apply it, night gives an example or discussion.</p>' +
+        '<p class="mt"><a class="btn btn-coral btn-sm" href="#/strategy">' + icon("sparkles") + ' Open AI Strategy</a></p></section>' +
       '<section class="card"><h2>AI provider</h2>' +
         '<p>' + (ai.configured ? '<span class="pill pill-ok">Configured</span>' : '<span class="pill pill-warn">Not configured</span>') +
         (ai.provider ? ' <span class="muted small">' + esc(ai.provider) + (ai.model ? " · " + esc(ai.model) : "") + "</span>" : "") + "</p>" +
@@ -1616,7 +1631,13 @@
         var updated = await API.put("/api/settings", {
           timezone: $("#timezone").value,
           brandVoice: $("#brandVoice").value,
-          autopilotEnabled: $("#autopilotEnabled").checked
+          autopilotEnabled: $("#autopilotEnabled").checked,
+          autonomousEnabled: $("#autonomousEnabled").checked,
+          postingTimes: {
+            morning: $("#timeMorning").value || "08:00",
+            afternoon: $("#timeAfternoon").value || "13:00",
+            night: $("#timeNight").value || "19:00"
+          }
         });
         /* PUT /api/settings ignores autopilotPaused; pause/resume has its
            own endpoints, so call the right one when the switch differs. */
@@ -1689,6 +1710,127 @@
     $("#logoutBtnSettings").addEventListener("click", doLogout);
   }
 
+  /* ---------- AI strategy ---------- */
+  async function viewStrategy() {
+    appEl.innerHTML = pageHead("AI Strategy", "Autonomous content strategist",
+      "Teach the AI what you are building. It studies your recent Facebook posts, plans three connected posts a day, and schedules routine ones automatically — promotions always wait for your approval.") +
+      loading("Loading strategy…");
+    var d;
+    try { d = await API.get("/api/strategy/plan"); }
+    catch (e) { appEl.innerHTML = pageHead("AI Strategy", "Autonomous content strategist", "") + errorState(e, "strategy"); bindRetry(appEl); return; }
+    var k = d.knowledge || {};
+    var settings = d.settings || {};
+    var times = settings.postingTimes || {};
+    var plan = asArray(d.plan);
+    var recent = asArray(d.recentPublished);
+    var opportunities = asArray(d.opportunities);
+    function field(id, label, value, rows, hint) {
+      return '<label for="' + id + '">' + label + '</label><textarea id="' + id + '" rows="' + rows + '">' +
+        esc(value || "") + "</textarea>" + (hint ? '<p class="field-hint">' + hint + "</p>" : "");
+    }
+    function slotCard(slot) {
+      var status = slot.contentStatus || slot.status;
+      return '<article class="card list-item"><div class="item-main">' +
+        '<div class="row-between"><span class="item-title">' + esc(slot.topic || slot.contentTitle || "Planned post") +
+        "</span>" + statusBadge(status) + "</div>" +
+        '<p class="small muted">' + esc(slot.planDate) + " · " + esc(slot.slot) + " · " +
+        esc(fmtDate(slot.scheduledAt)) + (slot.contentType ? " · " + esc(slot.contentType) : "") +
+        (slot.seriesKey ? " · series: " + esc(slot.seriesKey) : "") + "</p>" +
+        (slot.rationale ? '<p class="small"><strong>Why:</strong> ' + esc(slot.rationale) + "</p>" : "") +
+        (slot.contentItemId ? '<p class="mt"><a class="btn btn-ghost btn-sm" href="#/create?id=' +
+          encodeURIComponent(slot.contentItemId) + '">Review / edit post</a></p>' : "") +
+        "</div></article>";
+    }
+    appEl.innerHTML = pageHead("AI Strategy", "Autonomous content strategist",
+      "Three connected Facebook posts a day: morning introduces, afternoon applies, night gives an example or discussion.") +
+      '<div id="strategyAlert"></div>' +
+      '<div class="grid grid-2 mb">' +
+      '<section class="card"><h2>What the AI understands</h2>' +
+        (k.configured
+          ? '<p>' + esc(k.businessDescription) + "</p>" +
+            (k.goals ? '<p class="small"><strong>Goals:</strong> ' + esc(k.goals) + "</p>" : "") +
+            (k.targetAudience ? '<p class="small"><strong>Audience:</strong> ' + esc(k.targetAudience) + "</p>" : "") +
+            (k.projects ? '<p class="small"><strong>Projects:</strong> ' + esc(k.projects) + "</p>" : "")
+          : '<p class="muted">No knowledge profile yet. Fill in the form below so the AI plans around what you are actually building — it will not invent a business for you.</p>') +
+        '<p class="small muted">Autonomous planning: <strong>' + (settings.autonomousEnabled ? "On" : "Off") +
+        "</strong> · Daily times (" + esc(settings.timezone || state.timezone) + "): " +
+        esc(times.morning || "08:00") + " / " + esc(times.afternoon || "13:00") + " / " + esc(times.night || "19:00") +
+        ' · <a href="#/settings">Change in Settings</a></p>' +
+        '<p>' + (d.aiConfigured ? '<span class="pill pill-ok">AI provider configured</span>'
+          : '<span class="pill pill-warn">AI provider not configured</span>') + " " +
+        (d.imageConfigured ? '<span class="pill pill-teal">Image generation ready</span>'
+          : '<span class="pill pill-warn">Images: text-only until an image model is set</span>') + "</p>" +
+        (d.aiConfigured ? "" : '<p class="small muted">Add an AI provider key in <a href="#/settings">Settings</a> before generating a plan. Nothing is fabricated without it.</p>') +
+      "</section>" +
+      '<section class="card"><h2>Opportunities spotted</h2>' +
+        (opportunities.length
+          ? '<ul class="preview-list">' + opportunities.map(function (o) { return "<li>" + esc(o) + "</li>"; }).join("") + "</ul>"
+          : '<p class="muted">No gaps detected from your recent history yet.</p>') +
+        "<h2>Recently published</h2>" +
+        (recent.length
+          ? '<ul class="preview-list">' + recent.slice(0, 6).map(function (r) {
+              return "<li>" + esc(r.topic || r.title || "Untitled") +
+                ' <span class="muted small">· ' + esc(r.category || "") + " · " + esc(fmtDate(r.publishedAt)) + "</span></li>";
+            }).join("") + "</ul>"
+          : '<p class="muted">Nothing published yet — the first plan will start from your knowledge profile.</p>') +
+      "</section></div>" +
+      '<section class="card mb"><h2>Knowledge profile</h2>' +
+        '<p class="muted small">This is the foundation for every planned post. Paste documents or notes into Materials. Only you can edit it.</p>' +
+        field("kDescription", "Business description", k.businessDescription, 4, "What AIVORA is and what you are building.") +
+        field("kGoals", "Goals", k.goals, 3, "") +
+        field("kProjects", "Projects", k.projects, 3, "e.g. Aivora Tales, AIVORA AI Creator Academy, Autopilot.") +
+        field("kProducts", "Products & services", k.productsServices, 3, "Promotions for these still need your approval before publishing.") +
+        field("kAudience", "Target audience", k.targetAudience, 3, "") +
+        field("kLinks", "Website / important links", k.links, 2, "") +
+        field("kMaterials", "Materials (paste documents, notes, offers, FAQs)", k.materialsText, 6, "") +
+        field("kVoice", "Brand voice notes", k.brandVoiceNotes, 3, "") +
+        '<p class="mt"><button type="button" class="btn btn-primary" id="saveKnowledgeBtn">Save knowledge profile</button></p></section>' +
+      '<section class="card mb"><h2>Generate plan</h2>' +
+        '<p class="muted small">Plans missing morning/afternoon/night slots only — existing slots are never duplicated. ' +
+        "Routine posts are scheduled automatically; promotional or sensitive ones go to Approvals. " +
+        "Video slots are marked VIDEO REQUIRED for your upload; images are generated only when an image model is configured.</p>" +
+        '<div class="row"><label for="planDays">Days</label><select id="planDays">' +
+        [1, 2, 3, 5, 7].map(function (n) { return '<option value="' + n + '"' + (n === 3 ? " selected" : "") + ">" + n + "</option>"; }).join("") +
+        '</select><button type="button" class="btn btn-coral" id="generatePlanBtn">' + icon("sparkles") + " Generate plan</button></div>" +
+        '<div id="planResult"></div></section>' +
+      "<h2>Upcoming plan</h2>" +
+      (plan.length ? '<div class="list">' + plan.map(slotCard).join("") + "</div>"
+        : emptyState("calendar", "No plan yet", "Save your knowledge profile, then generate a plan. With autonomous planning on, the Worker also tops up today and tomorrow automatically.")) +
+      "";
+    $("#saveKnowledgeBtn").addEventListener("click", async function () {
+      var btn = this; busy(btn, true, "Saving…");
+      try {
+        await API.put("/api/strategy/knowledge", {
+          businessDescription: $("#kDescription").value,
+          goals: $("#kGoals").value,
+          projects: $("#kProjects").value,
+          productsServices: $("#kProducts").value,
+          targetAudience: $("#kAudience").value,
+          links: $("#kLinks").value,
+          materialsText: $("#kMaterials").value,
+          brandVoiceNotes: $("#kVoice").value
+        });
+        toast("Knowledge profile saved.", "ok"); viewStrategy();
+      } catch (e) { toast(errMsg(e), "error"); busy(btn, false); }
+    });
+    $("#generatePlanBtn").addEventListener("click", async function () {
+      var btn = this; busy(btn, true, "Planning…");
+      try {
+        var r = await API.post("/api/strategy/plan/generate", { days: Number($("#planDays").value) });
+        var created = asArray(r.created), attention = asArray(r.needsAttention);
+        $("#planResult").innerHTML = '<div class="alert alert-ok">Planned ' + created.length + " post(s)" +
+          (attention.length ? "; " + attention.length + " slot(s) need your attention (see notifications)" : "") + "." +
+          (r.summary ? "<br>" + esc(r.summary) : "") + "</div>";
+        toast("Plan generated.", "ok");
+        setTimeout(viewStrategy, 1200);
+      } catch (e) {
+        $("#planResult").innerHTML = '<div class="alert ' + (e.status === 503 || e.status === 409 ? "alert-warn" : "alert-error") + '">' +
+          esc(errMsg(e)) + "</div>";
+        busy(btn, false);
+      }
+    });
+  }
+
   /* ---------- more (mobile) ---------- */
   function viewMore() {
     var tiles = [
@@ -1698,7 +1840,8 @@
       ["#/analytics", "chart", "Analytics", "Real Meta numbers"],
       ["#/comments", "comments", "Comments", "Review & reply"],
       ["#/notifications", "bell", "Notifications", "Alerts & results"],
-      ["#/accounts", "accounts", "Accounts", "Facebook & Instagram"],
+      ["#/strategy", "sparkles", "AI Strategy", "Autonomous planning"],
+      ["#/accounts", "accounts", "Accounts", "Facebook Page"],
       ["#/settings", "settings", "Settings", "AI, rules & API URL"]
     ];
     appEl.innerHTML = pageHead("More", "Everything else", "") +
@@ -1714,7 +1857,7 @@
     dashboard: viewDashboard, create: viewCreate, calendar: viewCalendar,
     approvals: viewApprovals, content: viewContent, media: viewMedia,
     assistant: viewAssistant, analytics: viewAnalytics, comments: viewComments,
-    notifications: viewNotifications, accounts: viewAccounts,
+    notifications: viewNotifications, accounts: viewAccounts, strategy: viewStrategy,
     settings: viewSettings, more: viewMore
   };
   function parseHash() {
@@ -1723,7 +1866,7 @@
     return { route: parts[0] || "dashboard", params: new URLSearchParams(parts[1] || "") };
   }
   function setActiveNav(route) {
-    var mobileRoute = ["content", "media", "assistant", "analytics", "comments", "notifications", "accounts", "settings"].indexOf(route) !== -1 ? "more" : route;
+    var mobileRoute = ["content", "media", "assistant", "analytics", "comments", "notifications", "accounts", "settings", "strategy"].indexOf(route) !== -1 ? "more" : route;
     $all("#sideNav a").forEach(function (a) { a.classList.toggle("active", a.getAttribute("data-route") === route); });
     $all(".bottom-nav a").forEach(function (a) { a.classList.toggle("active", a.getAttribute("data-route") === mobileRoute); });
   }

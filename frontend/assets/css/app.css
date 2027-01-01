@@ -351,3 +351,7 @@ label.btn{cursor:pointer}
 video.preview{width:100%;max-height:420px;border-radius:16px;background:#49364A}
 @media(max-width:640px){.search-box{width:100%}.search-box input{width:100%;max-width:none}}
 .pill{max-width:100%;white-space:normal;text-align:left}
+
+/* AI Strategy daily slots */
+.slot-card{min-width:0;overflow-wrap:anywhere}
+.slot-card p{margin:.35rem 0}

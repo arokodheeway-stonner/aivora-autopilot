@@ -12,7 +12,7 @@
 
 import { getOwnerSettings, logEvent, mapContent, newId, notify, nowIso } from '../db.js';
 import { decryptSecret } from '../crypto.js';
-import { publishToFacebook, publishToInstagram } from '../meta/meta.js';
+import { publishToFacebook } from '../meta/meta.js';
 import { isEligible, nextRetryAt, idempotencyKey, MAX_PUBLISH_ATTEMPTS } from './eligibility.js';
 import { createSignedUrl, isSupabaseConfigured, SIGNED_URL_PUBLISH_SECONDS } from '../media/supabase.js';
 
@@ -52,9 +52,8 @@ async function publishPlatform(env, item, platform) {
   if (!account.encrypted_token) throw new Error(`Connected ${platform} account has no stored token`);
   const token = await decryptSecret(env, account.encrypted_token);
 
-  const result = platform === 'facebook'
-    ? await publishToFacebook(env, { pageId: account.account_id, pageToken: token, item })
-    : await publishToInstagram(env, { igAccountId: account.account_id, token, item });
+  // Facebook only (owner decision). Instagram publishing is never attempted.
+  const result = await publishToFacebook(env, { pageId: account.account_id, pageToken: token, item });
 
   await db
     .prepare(
@@ -64,7 +63,7 @@ async function publishPlatform(env, item, platform) {
     )
     .bind(
       newId('pub'), item.id, platform, account.account_id, result.externalPostId,
-      platform === 'facebook' ? `https://www.facebook.com/${result.externalPostId}` : null,
+      `https://www.facebook.com/${result.externalPostId}`,
       nowIso(), JSON.stringify(result.raw || {}),
     )
     .run();
@@ -101,6 +100,20 @@ export async function publishContentItem(env, contentId, options = {}) {
     throw err;
   }
   let item = mapContent(row);
+  // Legacy items may still list instagram; strip it so republishing such an
+  // item publishes to Facebook only instead of failing on a platform the
+  // owner no longer uses.
+  const facebookOnly = (item.platforms || []).filter((p) => p === 'facebook');
+  if (String(row.platforms_json || '') !== JSON.stringify(facebookOnly)) {
+    item = { ...item, platforms: facebookOnly };
+    await db.prepare('UPDATE content_items SET platforms_json = ?, updated_at = ? WHERE id = ?')
+      .bind(JSON.stringify(facebookOnly), nowIso(), contentId).run();
+  }
+  if (!item.platforms.length) {
+    const err = new Error('This post has no Facebook platform set and cannot publish');
+    err.status = 400; err.code = 'validation_error';
+    throw err;
+  }
   const settings = await getOwnerSettings(db);
   const eligibility = isEligible(item, {
     now: new Date(),

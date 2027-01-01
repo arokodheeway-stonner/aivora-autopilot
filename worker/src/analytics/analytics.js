@@ -11,7 +11,7 @@ const METRICS = ['followers', 'reach', 'impressions', 'engagement', 'likes', 'co
 /** Pure summary over snapshot rows. Totals are null when no row has that metric. */
 export function summarizeSnapshots(rows, days) {
   const byPlatform = {};
-  for (const platform of ['facebook', 'instagram']) {
+  for (const platform of ['facebook']) {
     const platformRows = rows.filter((r) => r.platform === platform);
     const totals = {};
     for (const metric of METRICS) {
@@ -51,7 +51,7 @@ export function summarizeSnapshots(rows, days) {
 
 async function connectedAccounts(db) {
   const { results } = await db
-    .prepare('SELECT * FROM social_accounts WHERE is_connected = 1')
+    .prepare("SELECT * FROM social_accounts WHERE is_connected = 1 AND platform = 'facebook'")
     .all();
   return results || [];
 }

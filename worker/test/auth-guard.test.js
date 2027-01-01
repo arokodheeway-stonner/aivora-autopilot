@@ -35,6 +35,10 @@ const PROTECTED = [
   ['GET', '/api/analytics'],
   ['GET', '/api/notifications'],
   ['POST', '/api/auth/change-password'],
+  ['GET', '/api/strategy/knowledge'],
+  ['PUT', '/api/strategy/knowledge'],
+  ['GET', '/api/strategy/plan'],
+  ['POST', '/api/strategy/plan/generate'],
 ];
 
 function req(method, path, headers = {}) {

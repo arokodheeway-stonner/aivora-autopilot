@@ -55,7 +55,8 @@ export function mapContent(row) {
     title: row.title,
     topic: row.topic,
     category: row.category,
-    platforms: parseJson(row.platforms_json, []),
+    // Facebook only: legacy rows may still list instagram; never surface it.
+    platforms: parseJson(row.platforms_json, []).filter((p) => p === 'facebook'),
     caption: row.caption,
     hashtags: parseJson(row.hashtags_json, []),
     imageUrl: row.image_url,
