@@ -14,6 +14,7 @@
   --font:"Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;
 }
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html{scroll-behavior:smooth}
 html,body{max-width:100%;overflow-x:hidden}
 body{
@@ -58,7 +59,8 @@ small{color:var(--muted)}
 .app-foot{max-width:1120px;margin:0 auto;color:var(--muted);font-size:.8rem;text-align:center;padding:0 1rem}
 .brand{display:flex;align-items:center;gap:.65rem;color:var(--plum)}
 .brand:hover{text-decoration:none}
-.brand-mark{width:44px;height:44px;flex:0 0 44px;display:grid;place-items:center;border-radius:14px;color:#FFF8F0;font-weight:800;font-size:1.35rem;background:linear-gradient(135deg,#159EAA,#E58B73);box-shadow:0 10px 22px rgba(21,158,170,.35)}
+.brand-mark{width:44px;height:44px;flex:0 0 44px;display:grid;place-items:center;border-radius:14px;background:rgba(255,248,240,.85);border:1px solid rgba(255,255,255,.8);box-shadow:0 10px 22px rgba(73,54,74,.18);overflow:hidden}
+.brand-mark img{width:100%;height:100%;object-fit:contain;padding:4px;display:block}
 .brand-text{display:flex;flex-direction:column;line-height:1.05}
 .brand-text strong{letter-spacing:.14em;font-size:1.02rem}
 .brand-text small{letter-spacing:.32em;font-size:.62rem;font-weight:700;color:var(--teal-dark)}
@@ -88,6 +90,7 @@ small{color:var(--muted)}
 .btn-sm{padding:.42rem .85rem;font-size:.85rem}
 .btn-block{width:100%}
 .pill{display:inline-flex;align-items:center;gap:.35rem;padding:.28rem .75rem;border-radius:999px;font-size:.78rem;font-weight:700;background:rgba(255,255,255,.72);border:1px solid var(--line);color:var(--plum);white-space:nowrap}
+.pill-muted{background:rgba(73,54,74,.08);color:var(--plum-soft);border-color:rgba(73,54,74,.18)}
 .pill-ok{background:rgba(30,142,110,.14);color:var(--ok);border-color:rgba(30,142,110,.3)}
 .pill-warn{background:rgba(242,213,138,.4);color:#8A5E10;border-color:rgba(183,121,31,.35)}
 .pill-bad{background:rgba(192,57,43,.1);color:var(--bad);border-color:rgba(192,57,43,.3)}
@@ -204,5 +207,8 @@ pre.result{white-space:pre-wrap;overflow-wrap:anywhere;background:rgba(255,255,2
   .week-col{min-height:130px;padding:.35rem}
   .thumb{width:58px;height:58px;flex-basis:58px}
   .hero{padding:1.25rem}
+  .topbar .brand-text{display:none}
+  .topbar-actions{flex:1;justify-content:flex-end;min-width:0}
+  #autopilotPill{font-size:.72rem;padding:.28rem .6rem}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}

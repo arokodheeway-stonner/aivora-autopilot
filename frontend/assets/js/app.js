@@ -41,13 +41,23 @@
     return '<div class="card state"><span class="state-ico" aria-hidden="true">' + esc(icon) + "</span><h2>" + esc(title) +
       '</h2><p class="muted">' + esc(body) + "</p>" + (actionHtml || "") + "</div>";
   }
+  function notConnectedState() {
+    return '<div class="card state"><span class="state-ico" aria-hidden="true">⚠</span>' +
+      "<h2>Worker not connected yet</h2>" +
+      '<p class="muted">The dashboard is ready, but it cannot reach your Cloudflare Worker yet — ' +
+      "the API URL is still the placeholder. Deploy the Worker, then paste its real URL in " +
+      "Settings (or on the login screen). Nothing can publish until this is connected.</p>" +
+      '<p class="small">API URL in use: <code>' + esc(API.getBase() || "(none)") + "</code></p>" +
+      '<p><a class="btn btn-primary btn-sm" href="#/settings">Set API URL in Settings</a></p></div>';
+  }
   function errorState(e, retryRoute) {
+    if (API.isPlaceholder()) return notConnectedState();
     var extra = "";
     if (e && e.error === "ai_not_configured") {
       extra = '<p><a class="btn btn-primary btn-sm" href="#/settings">Configure AI provider in Settings</a></p>';
-    } else if (API.isPlaceholder() || (e && e.status === 0)) {
+    } else if (e && e.status === 0) {
       extra = '<p class="small">API URL in use: <code>' + esc(API.getBase() || "(none)") + '</code></p>' +
-        '<p><a class="btn btn-primary btn-sm" href="#/settings">Set API URL in Settings</a></p>';
+        '<p><a class="btn btn-primary btn-sm" href="#/settings">Check API URL in Settings</a></p>';
     }
     return '<div class="card state"><span class="state-ico" aria-hidden="true">⚠</span><h2>Could not load this</h2>' +
       '<p class="muted">' + esc(errMsg(e)) + "</p>" + extra +
@@ -232,7 +242,7 @@
     shellEl.hidden = true; authEl.hidden = false; authEl.innerHTML = html;
   }
   function authCard(inner) {
-    return '<section class="card auth-card"><a class="brand" href="#/login"><span class="brand-mark" aria-hidden="true">A</span>' +
+    return '<section class="card auth-card"><a class="brand" href="#/login"><span class="brand-mark"><img src="assets/images/aivora-icon.png" alt="AIVORA logo"></span>' +
       '<span class="brand-text"><strong>AIVORA</strong><small>AUTOPILOT</small></span></a>' + inner + "</section>";
   }
   function viewLogin(notice) {
@@ -334,7 +344,7 @@
           : paused ? "Autopilot is paused — nothing will publish automatically until you resume."
           : "Autopilot is on. Routine educational posts can publish automatically; promotions, pricing and sensitive content will always wait for your approval.") + "</p>" +
         '<div class="row mt"><span class="pill ' + (!enabled ? "pill-bad" : paused ? "pill-warn" : "pill-ok") + '">' +
-          (!enabled ? "Autopilot off" : paused ? "Autopilot paused" : "Autopilot active") + "</span>" +
+          (!enabled ? "Autopilot: Off" : paused ? "Autopilot: Paused" : "Autopilot: On") + "</span>" +
           '<button type="button" class="btn btn-gold btn-sm" id="pauseResumeBtn">' + (paused ? "Resume autopilot" : "Pause autopilot") + "</button></div></section>" +
         '<div class="grid grid-4 mb">' +
           stat("Published today", counts.publishedToday, "#/content") +
@@ -374,14 +384,29 @@
       }
       $("#pauseResumeBtn").addEventListener("click", togglePause());
       $("#pauseBtn2").addEventListener("click", togglePause());
-    } catch (e) { appEl.innerHTML = pageHead("Home", "Dashboard", "") + errorState(e, "dashboard"); bindRetry(appEl); }
+    } catch (e) { pillForError(e); appEl.innerHTML = pageHead("Home", "Dashboard", "") + errorState(e, "dashboard"); bindRetry(appEl); }
+  }
+  function setAutopilotPill(stateName) {
+    var pill = document.getElementById("autopilotPill");
+    if (!pill) return;
+    var map = {
+      on: ["Autopilot: On", "pill pill-ok"],
+      paused: ["Autopilot: Paused", "pill pill-warn"],
+      off: ["Autopilot: Off", "pill pill-bad"],
+      "not-connected": ["Autopilot: Not connected", "pill pill-muted"],
+      error: ["Autopilot: Error", "pill pill-bad"]
+    };
+    var entry = map[stateName] || map.error;
+    pill.textContent = entry[0]; pill.className = entry[1];
   }
   function updateAutopilotPill(ap) {
-    var pill = document.getElementById("autopilotPill");
-    if (!pill || !ap) return;
-    if (ap.enabled === false) { pill.textContent = "Autopilot off"; pill.className = "pill pill-bad"; }
-    else if (ap.paused) { pill.textContent = "Autopilot paused"; pill.className = "pill pill-warn"; }
-    else { pill.textContent = "Autopilot active"; pill.className = "pill pill-ok"; }
+    if (!ap) { setAutopilotPill(API.isPlaceholder() ? "not-connected" : "error"); return; }
+    if (ap.enabled === false) setAutopilotPill("off");
+    else if (ap.paused) setAutopilotPill("paused");
+    else setAutopilotPill("on");
+  }
+  function pillForError(e) {
+    setAutopilotPill(API.isPlaceholder() || (e && e.status === 0) ? "not-connected" : "error");
   }
 
   /* ---------- create / edit content ---------- */
@@ -1263,7 +1288,25 @@
     var view = ROUTES[parsed.route] || viewDashboard;
     setActiveNav(ROUTES[parsed.route] ? parsed.route : "dashboard");
     window.scrollTo(0, 0);
-    view(parsed.params);
+    if (API.isPlaceholder() && parsed.route !== "settings") {
+      setAutopilotPill("not-connected");
+      appEl.innerHTML = pageHead("AIVORA AUTOPILOT", "Not connected yet", "") + notConnectedState();
+      return;
+    }
+    try {
+      var result = view(parsed.params);
+      if (result && typeof result.catch === "function") {
+        result.catch(function (e) {
+          pillForError(e);
+          appEl.innerHTML = pageHead("AIVORA AUTOPILOT", "Something went wrong", "") + errorState(e, parsed.route);
+          bindRetry(appEl);
+        });
+      }
+    } catch (e) {
+      pillForError(e);
+      appEl.innerHTML = pageHead("AIVORA AUTOPILOT", "Something went wrong", "") + errorState(e, parsed.route);
+      bindRetry(appEl);
+    }
   }
   async function checkAuth(wantedRoute) {
     try {
@@ -1279,12 +1322,20 @@
             state.settings = await API.get("/api/settings");
             if (state.settings.timezone) state.timezone = state.settings.timezone;
             updateAutopilotPill({ enabled: state.settings.autopilotEnabled, paused: state.settings.autopilotPaused });
-          } catch (e) { /* dashboard/settings will surface errors */ }
+          } catch (e) { pillForError(e); /* dashboard/settings will surface errors */ }
         }
         return true;
       }
       viewLogin(); return false;
     } catch (e) {
+      pillForError(e);
+      if (API.session() && wantedRoute !== "login" && wantedRoute !== "setup") {
+        // Already signed in on this device but the Worker is unreachable:
+        // show the shell with a clear not-connected/error state instead of
+        // bouncing to login or leaving a blank dashboard.
+        authChecked = true;
+        return true;
+      }
       authChecked = false;
       var notice = API.isPlaceholder()
         ? "The Worker API URL is still the placeholder. Paste your deployed Worker URL below, then log in or set up."
@@ -1299,5 +1350,6 @@
     viewLogin("Your session has expired. Please log in again.");
   });
   document.getElementById("logoutBtnSide").addEventListener("click", doLogout);
+  setAutopilotPill(API.isPlaceholder() ? "not-connected" : "error");
   render();
 })();
