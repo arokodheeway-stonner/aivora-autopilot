@@ -21,9 +21,14 @@ import { canTransition, classifyContent } from './publishing/classify.js';
 import { idempotencyKey } from './scheduler/eligibility.js';
 import { publishContentItem, runScheduler } from './scheduler/run.js';
 import {
-  detectRepetition, generateCaptions, getAiConfig, normalizeHashtags,
+  detectRepetition, generateCaptions, generateImage, getAiConfig, normalizeHashtags,
   suggestCommentReply, testAiConnection,
 } from './ai/provider.js';
+import {
+  createSignedUrl, deleteFromSupabase, isSupabaseConfigured, mediaStoragePath,
+  requireSupabase, slugify, supabaseConfig, uploadToSupabase,
+  SIGNED_URL_PREVIEW_SECONDS, SIGNED_URL_PUBLISH_SECONDS,
+} from './media/supabase.js';
 import {
   buildOAuthUrl, exchangeCodeForToken, exchangeForLongLivedToken, fetchComments,
   fetchInstagramAccount, fetchPages, replyToComment, requireMetaConfig,
@@ -71,6 +76,32 @@ function validateOptionalDate(value, field) {
     throw new ApiError(400, 'validation_error', `${field} must be a valid date/time`);
   }
   return date.toISOString();
+}
+
+const MEDIA_REQUIREMENTS = ['none', 'image', 'video'];
+
+function validateMediaRequirement(value, fallback = 'none') {
+  if (value === undefined || value === null || value === '') return fallback;
+  const v = String(value).toLowerCase();
+  if (!MEDIA_REQUIREMENTS.includes(v)) {
+    throw new ApiError(400, 'validation_error', `mediaRequirement must be one of: ${MEDIA_REQUIREMENTS.join(', ')}`);
+  }
+  return v;
+}
+
+function deriveMediaStatus(requirement, { imageUrl, videoUrl, mediaId }) {
+  if (requirement === 'video' && !videoUrl && !mediaId) return 'waiting_for_video';
+  if (requirement === 'image' && !imageUrl && !mediaId) return 'waiting_for_image';
+  return 'ready';
+}
+
+async function notifyVideoRequired(db, item) {
+  await notify(db, {
+    type: 'video_required',
+    title: 'Video required',
+    message: `Video required: upload a video for "${item.title || item.topic || 'Untitled post'}". It cannot publish until you supply the video.`,
+    contentId: item.id,
+  });
 }
 
 // --- auth -------------------------------------------------------------------
@@ -130,6 +161,9 @@ async function createContentItem(env, input, { forceStatus = null, actor = 'owne
   const imageUrl = validateOptionalUrl(input.imageUrl, 'imageUrl') ?? null;
   const videoUrl = validateOptionalUrl(input.videoUrl, 'videoUrl') ?? null;
   const scheduledAt = validateOptionalDate(input.scheduledAt, 'scheduledAt') ?? null;
+  const mediaRequirement = validateMediaRequirement(input.mediaRequirement);
+  const mediaId = input.mediaId ? String(input.mediaId) : null;
+  const mediaStatus = deriveMediaStatus(mediaRequirement, { imageUrl, videoUrl, mediaId });
   const { classification, reasons } = classifyContent({ category, caption, topic, title }, modes);
 
   const id = newId('cnt');
@@ -139,12 +173,14 @@ async function createContentItem(env, input, { forceStatus = null, actor = 'owne
     .prepare(
       `INSERT INTO content_items
          (id, title, topic, category, platforms_json, caption, hashtags_json, image_url, video_url,
+          media_id, media_requirement, media_status,
           status, scheduled_at, classification, classification_reason, idempotency_key, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       id, title, topic, category, JSON.stringify(platforms), caption, JSON.stringify(hashtags),
-      imageUrl, videoUrl, status, scheduledAt, classification, reasons.join('; '),
+      imageUrl, videoUrl, mediaId, mediaRequirement, mediaStatus,
+      status, scheduledAt, classification, reasons.join('; '),
       idempotencyKey({ id, platforms, scheduledAt, createdAt }), createdAt, createdAt,
     )
     .run();
@@ -155,7 +191,9 @@ async function createContentItem(env, input, { forceStatus = null, actor = 'owne
     metadata: { actor, category, platforms },
   });
   const row = await db.prepare('SELECT * FROM content_items WHERE id = ?').bind(id).first();
-  return mapContent(row);
+  const created = mapContent(row);
+  if (created.mediaStatus === 'waiting_for_video') await notifyVideoRequired(db, created);
+  return created;
 }
 
 async function getContentRow(env, id) {
@@ -171,7 +209,7 @@ async function recordApproval(env, contentId, action, note = '') {
     .run();
 }
 
-function settingsView(row, aiConfig) {
+function settingsView(row, aiConfig, env = {}) {
   const extra = parseJson(row?.settings_json, {});
   return {
     username: row?.username || null,
@@ -179,6 +217,12 @@ function settingsView(row, aiConfig) {
     autopilotEnabled: row ? row.autopilot_enabled !== 0 : true,
     autopilotPaused: row ? row.autopilot_paused === 1 : false,
     brandVoice: row?.brand_voice || '',
+    mediaStorage: {
+      provider: 'supabase',
+      configured: isSupabaseConfigured(env),
+      bucket: supabaseConfig(env).bucket,
+      bucketPublic: supabaseConfig(env).bucketPublic,
+    },
     defaultPlatforms: extra.defaultPlatforms || [...PLATFORMS],
     postingTimes: extra.postingTimes || [],
     ai: {
@@ -188,6 +232,8 @@ function settingsView(row, aiConfig) {
       configured: Boolean(aiConfig.apiKey),
       hasApiKey: Boolean(aiConfig.apiKey),
       keySource: aiConfig.hasStoredKey ? 'settings' : aiConfig.hasSecretKey ? 'secret' : null,
+      imageModel: aiConfig.imageModel || '',
+      imageConfigured: Boolean(aiConfig.apiKey && aiConfig.imageModel),
     },
   };
 }
@@ -357,7 +403,10 @@ async function handleUpdateContent(request, env, id) {
     imageUrl: body.imageUrl !== undefined ? validateOptionalUrl(body.imageUrl, 'imageUrl') : current.imageUrl,
     videoUrl: body.videoUrl !== undefined ? validateOptionalUrl(body.videoUrl, 'videoUrl') : current.videoUrl,
     scheduledAt: body.scheduledAt !== undefined ? validateOptionalDate(body.scheduledAt, 'scheduledAt') : current.scheduledAt,
+    mediaRequirement: validateMediaRequirement(body.mediaRequirement, current.mediaRequirement || 'none'),
+    mediaId: body.mediaId !== undefined ? (body.mediaId ? String(body.mediaId) : null) : current.mediaId,
   };
+  merged.mediaStatus = deriveMediaStatus(merged.mediaRequirement, merged);
   const modes = await getCategoryModes(env.DB);
   if (!(merged.category in modes)) throw new ApiError(400, 'validation_error', `Unknown category: ${merged.category}`);
   const { classification, reasons } = classifyContent(merged, modes);
@@ -366,19 +415,25 @@ async function handleUpdateContent(request, env, id) {
   await env.DB
     .prepare(
       `UPDATE content_items SET title = ?, topic = ?, category = ?, platforms_json = ?, caption = ?,
-         hashtags_json = ?, image_url = ?, video_url = ?, scheduled_at = ?, classification = ?,
+         hashtags_json = ?, image_url = ?, video_url = ?, media_id = ?, media_requirement = ?,
+         media_status = ?, scheduled_at = ?, classification = ?,
          classification_reason = ?, status = 'DRAFT', approved_at = NULL, approved_by = NULL,
          error = NULL, retry_count = 0, next_retry_at = NULL, updated_at = ?
        WHERE id = ?`,
     )
     .bind(
       merged.title, merged.topic, merged.category, JSON.stringify(merged.platforms), merged.caption,
-      JSON.stringify(merged.hashtags), merged.imageUrl, merged.videoUrl, merged.scheduledAt,
+      JSON.stringify(merged.hashtags), merged.imageUrl, merged.videoUrl, merged.mediaId,
+      merged.mediaRequirement, merged.mediaStatus, merged.scheduledAt,
       classification, reasons.join('; '), nowIso(), id,
     )
     .run();
   const updated = await getContentRow(env, id);
-  return json(request, env, { item: mapContent(updated) });
+  const updatedItem = mapContent(updated);
+  if (updatedItem.mediaStatus === 'waiting_for_video' && current.mediaStatus !== 'waiting_for_video') {
+    await notifyVideoRequired(env.DB, updatedItem);
+  }
+  return json(request, env, { item: updatedItem });
 }
 
 async function handleContentAction(request, env, id, action) {
@@ -387,6 +442,12 @@ async function handleContentAction(request, env, id, action) {
   const item = mapContent(row);
   const db = env.DB;
 
+  if (action === 'publish-now' || action === 'approve') {
+    if (item.waitingForVideo) {
+      throw new ApiError(409, 'video_required',
+        'VIDEO REQUIRED: upload your video for this post before it can be approved or published. Autopilot never generates videos.');
+    }
+  }
   if (action === 'publish-now') {
     if (!canTransition(row.status, 'publish-now') && row.status !== 'PENDING_APPROVAL') {
       throw new ApiError(409, 'invalid_transition', `Content in status ${row.status} cannot be published now`);
@@ -531,7 +592,7 @@ async function handleSettings(request, env) {
     const { results: categories } = await env.DB
       .prepare('SELECT id, name, mode, description FROM content_categories WHERE is_active = 1 ORDER BY sort_order')
       .all();
-    return json(request, env, { ...settingsView(owner, await getAiConfig(env)), categories: categories || [] });
+    return json(request, env, { ...settingsView(owner, await getAiConfig(env), env), categories: categories || [] });
   }
   const body = await readJson(request);
   const owner = await getOwnerSettings(env.DB);
@@ -561,7 +622,7 @@ async function handleSettings(request, env) {
     )
     .run();
   const updated = await getOwnerSettings(env.DB);
-  return json(request, env, settingsView(updated, await getAiConfig(env)));
+  return json(request, env, settingsView(updated, await getAiConfig(env), env));
 }
 
 async function handleAiSettings(request, env) {
@@ -576,19 +637,20 @@ async function handleAiSettings(request, env) {
   validateOptionalUrl(baseUrl, 'baseUrl');
   await env.DB
     .prepare(
-      `UPDATE ai_provider_config SET provider = ?, base_url = ?, model = ?,
+      `UPDATE ai_provider_config SET provider = ?, base_url = ?, model = ?, image_model = ?,
          encrypted_api_key = ?, updated_at = ? WHERE id = 1`,
     )
     .bind(
       optionalString(body, 'provider', 100) ?? current?.provider ?? 'openai-compatible',
       baseUrl,
       optionalString(body, 'model', 200) ?? current?.model ?? 'gpt-4o-mini',
+      optionalString(body, 'imageModel', 200) ?? current?.image_model ?? '',
       encryptedKey,
       nowIso(),
     )
     .run();
   const owner = await getOwnerSettings(env.DB);
-  return json(request, env, settingsView(owner, await getAiConfig(env)));
+  return json(request, env, settingsView(owner, await getAiConfig(env), env));
 }
 
 async function handleAutopilotToggle(request, env, paused) {
@@ -753,74 +815,330 @@ async function handleMetaDisconnect(request, env) {
   return json(request, env, { platform, connected: false });
 }
 
-async function handleListMedia(request, env, url) {
-  const { limit, offset } = parseLimitOffset(url);
-  const { results } = await env.DB
-    .prepare('SELECT * FROM media_items ORDER BY created_at DESC LIMIT ? OFFSET ?')
-    .bind(limit, offset)
-    .all();
-  const items = (results || []).map(mapMedia);
-  return json(request, env, { items, media: items });
+// --- media library (Supabase Storage; images may be AI-generated, videos
+// are ALWAYS supplied by the owner and are never generated) ----------------
+
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 100 * 1024 * 1024; // Cloudflare request-body ceiling; see docs
+
+function inferMediaType(urlOrName, declared, mimeType) {
+  if (declared === 'image' || declared === 'video') return declared;
+  if (String(mimeType || '').startsWith('video/')) return 'video';
+  if (String(mimeType || '').startsWith('image/')) return 'image';
+  return /\.(mp4|mov|webm|m4v)(\?|#|$)/i.test(urlOrName || '') ? 'video' : 'image';
 }
 
-function inferMediaType(urlOrName, declared) {
-  if (declared === 'image' || declared === 'video') return declared;
-  return /\.(mp4|mov|webm|m4v)(\?|#|$)/i.test(urlOrName) ? 'video' : 'image';
+async function mediaUsage(env, row) {
+  const { results } = await env.DB
+    .prepare(
+      `SELECT id, title, topic, status FROM content_items
+       WHERE media_id = ? OR (? IS NOT NULL AND (image_url = ? OR video_url = ?))
+       ORDER BY created_at DESC LIMIT 10`,
+    )
+    .bind(row.id, row.url, row.url, row.url)
+    .all();
+  return (results || []).map((r) => ({ id: r.id, title: r.title || r.topic || 'Untitled post', status: r.status }));
+}
+
+async function presentMedia(env, row, { sign = true } = {}) {
+  const item = mapMedia(row);
+  item.usedBy = await mediaUsage(env, row);
+  item.previewUrl = item.url || null;
+  if (sign && row.storage_path && isSupabaseConfigured(env)) {
+    try {
+      const signed = await createSignedUrl(env, row.storage_path, SIGNED_URL_PREVIEW_SECONDS);
+      item.previewUrl = signed.url;
+      item.previewExpiresIn = signed.expiresIn;
+    } catch {
+      item.previewUrl = item.url || null; // listing must not fail on signing
+    }
+  }
+  return item;
+}
+
+async function handleListMedia(request, env, url) {
+  const { limit, offset } = parseLimitOffset(url, 100, 200);
+  const where = [];
+  const binds = [];
+  const filter = url.searchParams.get('filter');
+  if (filter === 'generated') { where.push("source = 'generated' AND media_type = 'image'"); }
+  else if (filter === 'uploaded-images') { where.push("source = 'upload' AND media_type = 'image'"); }
+  else if (filter === 'videos') { where.push("media_type = 'video'"); }
+  else if (filter === 'images') { where.push("media_type = 'image'"); }
+  const q = url.searchParams.get('q');
+  if (q) { where.push('(filename LIKE ? OR generation_prompt LIKE ?)'); binds.push(`%${q}%`, `%${q}%`); }
+  const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const { results } = await env.DB
+    .prepare(`SELECT * FROM media_items ${clause} ORDER BY created_at DESC LIMIT ? OFFSET ?`)
+    .bind(...binds, limit, offset)
+    .all();
+  const items = [];
+  for (const row of results || []) items.push(await presentMedia(env, row));
+  return json(request, env, {
+    items, media: items,
+    storage: { provider: 'supabase', configured: isSupabaseConfigured(env), bucket: supabaseConfig(env).bucket },
+  });
+}
+
+async function insertMediaRow(env, fields) {
+  const id = fields.id || newId('med');
+  const now = nowIso();
+  await env.DB
+    .prepare(
+      `INSERT INTO media_items
+         (id, filename, url, storage_key, mime_type, media_type, size_bytes, source,
+          storage_provider, storage_bucket, storage_path, upload_status, generation_status,
+          generation_prompt, post_id, campaign_id, width, height, duration_seconds, error,
+          created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(
+      id, fields.filename || '', fields.url || null, fields.storagePath || null,
+      fields.mimeType || null, fields.mediaType, fields.sizeBytes ?? null, fields.source,
+      fields.storageProvider || 'url', fields.storageBucket || null, fields.storagePath || null,
+      fields.uploadStatus || 'ready', fields.generationStatus || null,
+      fields.generationPrompt || null, fields.postId || null, fields.campaignId || null,
+      fields.width ?? null, fields.height ?? null, fields.durationSeconds ?? null,
+      fields.error || null, now, now,
+    )
+    .run();
+  return env.DB.prepare('SELECT * FROM media_items WHERE id = ?').bind(id).first();
+}
+
+/** Attach a media row to a post; clears waiting state; returns updated post. */
+async function attachMediaToPost(env, postId, mediaRow) {
+  const post = await getContentRow(env, postId);
+  const signed = mediaRow.storage_path && isSupabaseConfigured(env)
+    ? (await createSignedUrl(env, mediaRow.storage_path, SIGNED_URL_PUBLISH_SECONDS)).url
+    : mediaRow.url;
+  const isVideo = mediaRow.media_type === 'video';
+  const imageUrl = isVideo ? post.image_url : signed;
+  const videoUrl = isVideo ? signed : post.video_url;
+  const mediaStatus = deriveMediaStatus(post.media_requirement || 'none', {
+    imageUrl, videoUrl, mediaId: mediaRow.id,
+  });
+  await env.DB
+    .prepare(
+      `UPDATE content_items SET media_id = ?, image_url = ?, video_url = ?, media_status = ?, updated_at = ?
+       WHERE id = ?`,
+    )
+    .bind(mediaRow.id, imageUrl, videoUrl, mediaStatus, nowIso(), postId)
+    .run();
+  await env.DB.prepare('UPDATE media_items SET post_id = ?, updated_at = ? WHERE id = ?')
+    .bind(postId, nowIso(), mediaRow.id).run();
+  return mapContent(await getContentRow(env, postId));
 }
 
 async function handleCreateMedia(request, env) {
   const body = await readJson(request);
   const url = validateOptionalUrl(requireString(body, 'url', { max: 2000 }), 'url');
   const mediaType = inferMediaType(url, optionalString(body, 'mediaType', 20) || optionalString(body, 'type', 20));
-  const id = newId('med');
-  await env.DB
-    .prepare('INSERT INTO media_items (id, filename, url, mime_type, media_type, source) VALUES (?, ?, ?, ?, ?, ?)')
-    .bind(id, optionalString(body, 'filename', 300) || '', url, optionalString(body, 'mimeType', 100) || null, mediaType, 'url')
-    .run();
-  const row = await env.DB.prepare('SELECT * FROM media_items WHERE id = ?').bind(id).first();
-  return json(request, env, { item: mapMedia(row) }, 201);
+  const row = await insertMediaRow(env, {
+    filename: optionalString(body, 'filename', 300) || '',
+    url, mimeType: optionalString(body, 'mimeType', 100) || null,
+    mediaType, source: 'url', storageProvider: 'url',
+    postId: optionalString(body, 'postId', 100) || null,
+  });
+  let post = null;
+  if (row.post_id) post = await attachMediaToPost(env, row.post_id, row);
+  return json(request, env, { item: await presentMedia(env, row), post }, 201);
 }
 
-async function handleUploadMedia(request, env) {
-  if (!env.MEDIA) {
-    throw new ApiError(
-      501,
-      'media_storage_not_configured',
-      'File upload storage (R2) is not configured. Register media by URL with POST /api/media instead.',
-    );
-  }
-  const form = await request.formData().catch(() => null);
-  const file = form?.get('file');
+function validateUploadFile(file) {
   if (!file || typeof file === 'string') {
     throw new ApiError(400, 'validation_error', 'A multipart form field named "file" is required');
   }
-  const safeName = (file.name || 'upload').replace(/[^a-zA-Z0-9._-]/g, '_').slice(-100);
-  const key = `media/${crypto.randomUUID()}-${safeName}`;
-  await env.MEDIA.put(key, file.stream(), {
-    httpMetadata: { contentType: file.type || 'application/octet-stream' },
-  });
-  const origin = new URL(request.url).origin;
-  const id = newId('med');
-  const mediaType = inferMediaType(safeName, file.type?.startsWith('video/') ? 'video' : 'image');
-  await env.DB
-    .prepare(
-      'INSERT INTO media_items (id, filename, url, storage_key, mime_type, media_type, size_bytes, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    )
-    .bind(id, file.name || safeName, `${origin}/media/${key}`, key, file.type || null, mediaType, file.size ?? null, 'upload')
-    .run();
-  const row = await env.DB.prepare('SELECT * FROM media_items WHERE id = ?').bind(id).first();
-  return json(request, env, { item: mapMedia(row) }, 201);
+  const mediaType = inferMediaType(file.name, null, file.type);
+  const mime = String(file.type || '');
+  if (mediaType === 'video' && mime && !mime.startsWith('video/')) {
+    throw new ApiError(400, 'validation_error', 'That file does not look like a video');
+  }
+  if (mediaType === 'image' && mime && !mime.startsWith('image/')) {
+    throw new ApiError(400, 'validation_error', 'That file does not look like an image');
+  }
+  const max = mediaType === 'video' ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+  if (file.size && file.size > max) {
+    throw new ApiError(413, 'file_too_large',
+      `${mediaType === 'video' ? 'Videos' : 'Images'} uploaded through the Worker must be under ${Math.round(max / 1024 / 1024)} MB. Compress the file and try again.`);
+  }
+  return mediaType;
 }
 
-async function handleServeMedia(request, env, key) {
-  if (!env.MEDIA) throw new ApiError(501, 'media_storage_not_configured', 'Media storage (R2) is not configured');
-  const object = await env.MEDIA.get(key);
-  if (!object) throw new ApiError(404, 'not_found', 'Media not found');
-  const headers = new Headers(corsHeaders(request, env));
-  object.writeHttpMetadata(headers);
-  headers.set('Cache-Control', 'public, max-age=86400');
-  headers.set('ETag', object.httpEtag);
-  return new Response(object.body, { headers });
+async function storeUploadedFile(env, file, { postId = null, campaignId = null, replaceRow = null } = {}) {
+  requireSupabase(env); // honest 503 before reading the body into storage
+  const mediaType = validateUploadFile(file);
+  const id = replaceRow?.id || newId('med');
+  const path = replaceRow?.storage_path || mediaStoragePath({
+    mediaType, source: 'upload', filename: file.name, mimeType: file.type, campaignId, id: crypto.randomUUID(),
+  });
+  try {
+    await uploadToSupabase(env, {
+      path,
+      body: await file.arrayBuffer(),
+      contentType: file.type || 'application/octet-stream',
+    });
+  } catch (err) {
+    // Record the failure so the owner can retry (Replace) instead of a
+    // silent partial upload; the object was not stored.
+    if (!replaceRow) {
+      await insertMediaRow(env, {
+        id, filename: file.name || '', mediaType, source: 'upload',
+        mimeType: file.type || null, sizeBytes: file.size ?? null,
+        storageProvider: 'supabase', storageBucket: supabaseConfig(env).bucket,
+        uploadStatus: 'failed', error: err.message, postId, campaignId,
+      }).catch(() => {});
+    } else {
+      await env.DB.prepare('UPDATE media_items SET upload_status = ?, error = ?, updated_at = ? WHERE id = ?')
+        .bind('failed', err.message, nowIso(), replaceRow.id).run().catch(() => {});
+    }
+    err.mediaId = id;
+    throw err;
+  }
+  const signed = await createSignedUrl(env, path, SIGNED_URL_PUBLISH_SECONDS).catch(() => ({ url: null }));
+  if (replaceRow) {
+    await env.DB
+      .prepare(
+        `UPDATE media_items SET filename = ?, url = ?, storage_key = ?, mime_type = ?, media_type = ?,
+           size_bytes = ?, storage_provider = 'supabase', storage_bucket = ?, storage_path = ?,
+           upload_status = 'ready', error = NULL, updated_at = ? WHERE id = ?`,
+      )
+      .bind(file.name || replaceRow.filename, signed.url, path, file.type || null, mediaType,
+        file.size ?? null, supabaseConfig(env).bucket, path, nowIso(), replaceRow.id)
+      .run();
+    const row = await env.DB.prepare('SELECT * FROM media_items WHERE id = ?').bind(replaceRow.id).first();
+    // Refresh posts that reference this media so previews/publishing use it.
+    const { results: users } = await env.DB
+      .prepare('SELECT id FROM content_items WHERE media_id = ?').bind(row.id).all();
+    for (const u of users || []) await attachMediaToPost(env, u.id, row);
+    return row;
+  }
+  return insertMediaRow(env, {
+    id, filename: file.name || '', url: signed.url, mimeType: file.type || null,
+    mediaType, sizeBytes: file.size ?? null, source: 'upload',
+    storageProvider: 'supabase', storageBucket: supabaseConfig(env).bucket,
+    storagePath: path, uploadStatus: 'ready', postId, campaignId,
+  });
+}
+
+async function handleUploadMedia(request, env) {
+  requireSupabase(env);
+  const form = await request.formData().catch(() => null);
+  const file = form?.get('file');
+  const postId = form?.get('postId') ? String(form.get('postId')) : null;
+  const campaignId = form?.get('campaignId') ? String(form.get('campaignId')) : null;
+  if (postId) await getContentRow(env, postId); // 404 before storing anything
+  const row = await storeUploadedFile(env, file, { postId, campaignId });
+  let post = null;
+  if (postId) post = await attachMediaToPost(env, postId, row);
+  await logEvent(env.DB, { event: 'media.uploaded', message: `Uploaded ${row.media_type} "${row.filename}"`, contentId: postId });
+  return json(request, env, { item: await presentMedia(env, row), post }, 201);
+}
+
+async function handleGenerateImage(request, env) {
+  // IMAGES ONLY. There is deliberately no video-generation path anywhere.
+  const body = await readJson(request);
+  const prompt = requireString(body, 'prompt', { max: 2000 });
+  const postId = optionalString(body, 'postId', 100) || null;
+  const campaignId = optionalString(body, 'campaignId', 100) || null;
+  if (postId) await getContentRow(env, postId);
+  requireSupabase(env); // 503 media_storage_not_configured before spending AI credits
+  const id = newId('med');
+  let generated;
+  try {
+    generated = await generateImage(env, { prompt, size: optionalString(body, 'size', 20) || '1024x1024' });
+  } catch (err) {
+    await insertMediaRow(env, {
+      id, filename: `${slugify(prompt, 'generated-image')}.png`, mediaType: 'image',
+      source: 'generated', storageProvider: 'supabase', storageBucket: supabaseConfig(env).bucket,
+      uploadStatus: 'failed', generationStatus: 'failed', generationPrompt: prompt,
+      error: err.message, postId, campaignId,
+    }).catch(() => {});
+    throw err;
+  }
+  const filename = `${slugify(prompt, 'generated-image')}.png`;
+  const path = mediaStoragePath({
+    mediaType: 'image', source: 'generated', filename, mimeType: generated.mimeType,
+    campaignId, id: crypto.randomUUID(),
+  });
+  try {
+    await uploadToSupabase(env, { path, body: generated.bytes, contentType: generated.mimeType });
+  } catch (err) {
+    await insertMediaRow(env, {
+      id, filename, mediaType: 'image', source: 'generated', mimeType: generated.mimeType,
+      sizeBytes: generated.bytes.length, storageProvider: 'supabase',
+      storageBucket: supabaseConfig(env).bucket, uploadStatus: 'failed',
+      generationStatus: 'ready', generationPrompt: prompt, error: err.message, postId, campaignId,
+    }).catch(() => {});
+    throw err;
+  }
+  const signed = await createSignedUrl(env, path, SIGNED_URL_PUBLISH_SECONDS).catch(() => ({ url: null }));
+  const row = await insertMediaRow(env, {
+    id, filename, url: signed.url, mimeType: generated.mimeType, mediaType: 'image',
+    sizeBytes: generated.bytes.length, source: 'generated', storageProvider: 'supabase',
+    storageBucket: supabaseConfig(env).bucket, storagePath: path,
+    uploadStatus: 'ready', generationStatus: 'ready', generationPrompt: prompt, postId, campaignId,
+  });
+  let post = null;
+  if (postId) post = await attachMediaToPost(env, postId, row);
+  await logEvent(env.DB, { event: 'media.image_generated', message: `Generated image "${filename}"`, contentId: postId });
+  return json(request, env, { item: await presentMedia(env, row), post, model: generated.model }, 201);
+}
+
+async function getMediaRow(env, id) {
+  const row = await env.DB.prepare('SELECT * FROM media_items WHERE id = ?').bind(id).first();
+  if (!row) throw new ApiError(404, 'not_found', 'Media item not found');
+  return row;
+}
+
+async function handleMediaUrl(request, env, id, url) {
+  const row = await getMediaRow(env, id);
+  const raw = Number(url.searchParams.get('expiresIn'));
+  const expiresIn = Number.isFinite(raw) && raw > 0
+    ? Math.min(Math.floor(raw), SIGNED_URL_PUBLISH_SECONDS)
+    : SIGNED_URL_PREVIEW_SECONDS;
+  if (row.storage_path) {
+    const signed = await createSignedUrl(env, row.storage_path, expiresIn);
+    return json(request, env, { url: signed.url, expiresIn: signed.expiresIn, public: signed.public });
+  }
+  if (row.url) return json(request, env, { url: row.url, expiresIn: null, public: true });
+  throw new ApiError(404, 'not_found', 'This media item has no stored file yet (upload may have failed)');
+}
+
+async function handleReplaceMedia(request, env, id) {
+  const row = await getMediaRow(env, id);
+  requireSupabase(env);
+  const form = await request.formData().catch(() => null);
+  const updated = await storeUploadedFile(env, form?.get('file'), { replaceRow: row });
+  return json(request, env, { item: await presentMedia(env, updated) });
+}
+
+async function handleDeleteMedia(request, env, id) {
+  const row = await getMediaRow(env, id);
+  if (row.storage_path && isSupabaseConfigured(env)) {
+    await deleteFromSupabase(env, row.storage_path);
+  }
+  // Detach from posts; a VIDEO REQUIRED post goes back to waiting.
+  const { results: users } = await env.DB
+    .prepare('SELECT * FROM content_items WHERE media_id = ?').bind(id).all();
+  for (const post of users || []) {
+    const imageUrl = row.media_type === 'image' ? null : post.image_url;
+    const videoUrl = row.media_type === 'video' ? null : post.video_url;
+    const mediaStatus = deriveMediaStatus(post.media_requirement || 'none', { imageUrl, videoUrl, mediaId: null });
+    await env.DB
+      .prepare('UPDATE content_items SET media_id = NULL, image_url = ?, video_url = ?, media_status = ?, updated_at = ? WHERE id = ?')
+      .bind(imageUrl, videoUrl, mediaStatus, nowIso(), post.id).run();
+    if (mediaStatus === 'waiting_for_video') await notifyVideoRequired(env.DB, mapContent(post));
+  }
+  await env.DB.prepare('DELETE FROM media_items WHERE id = ?').bind(id).run();
+  return json(request, env, { ok: true, deleted: id });
+}
+
+async function handleAttachMedia(request, env, contentId) {
+  const body = await readJson(request);
+  const mediaId = requireString(body, 'mediaId', { max: 100 });
+  const row = await getMediaRow(env, mediaId);
+  const post = await attachMediaToPost(env, contentId, row);
+  return json(request, env, { item: await presentMedia(env, row), post });
 }
 
 async function handleComments(request, env, url) {
@@ -952,6 +1270,7 @@ async function handleAssistantTask(request, env) {
       const wordMatch = instruction.toLowerCase().match(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\b/);
       const count = Math.min(Math.max(digitMatch ? Number(digitMatch[1]) : wordMatch ? NUMBER_WORDS[wordMatch[1]] : 3, 1), 10);
       const promotional = /\b(promot|marketing|offer|discount|sale|register|enroll|enrol|course fee|price)\b/i.test(instruction);
+      const needsVideo = /\b(video|reel|clip|footage)\b/i.test(instruction);
       const topicMatch = instruction.match(/\b(?:about|on|for)\s+(.+?)(?:\.|$)/i);
       const topic = topicMatch ? topicMatch[1].trim().slice(0, 300) : '';
       const category = promotional ? 'promotion' : 'ai-education';
@@ -967,11 +1286,13 @@ async function handleAssistantTask(request, env) {
         // stay DRAFT for review. The assistant never publishes directly.
         created.push(await createContentItem(env, {
           title: draft.title, topic, category, caption: draft.caption, hashtags: draft.hashtags,
+          mediaRequirement: needsVideo ? 'video' : 'none',
         }, { forceStatus: promotional ? 'PENDING_APPROVAL' : 'DRAFT', actor: 'assistant' }));
       }
-      resultText = promotional
+      resultText = (promotional
         ? `Prepared ${created.length} promotional draft(s). They are pending your approval and will not publish without it.`
-        : `Prepared ${created.length} draft(s) for your review. Nothing has been published.`;
+        : `Prepared ${created.length} draft(s) for your review. Nothing has been published.`)
+        + (needsVideo ? ' VIDEO REQUIRED: please upload your video for each post — Autopilot never generates videos, and they cannot publish until you supply one.' : '');
       data = { items: created };
     } else {
       status = 'NEEDS_CLARIFICATION';
@@ -1006,11 +1327,6 @@ async function route(request, env) {
 
   if (method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: corsHeaders(request, env) });
-  }
-
-  // Public media serving from R2 (Meta needs a fetchable URL).
-  if (method === 'GET' && path.startsWith('/media/')) {
-    return handleServeMedia(request, env, decodeURIComponent(path.slice('/media/'.length)));
   }
 
   // Public endpoints.
@@ -1086,13 +1402,18 @@ async function route(request, env) {
   if (path === '/api/media' && method === 'GET') return handleListMedia(request, env, url);
   if (path === '/api/media' && method === 'POST') return handleCreateMedia(request, env);
   if (method === 'POST' && path === '/api/media/upload') return handleUploadMedia(request, env);
+  if (method === 'POST' && path === '/api/media/generate-image') return handleGenerateImage(request, env);
+  if ((match = path.match(/^\/api\/media\/([^/]+)\/url$/)) && method === 'GET') {
+    return handleMediaUrl(request, env, decodeURIComponent(match[1]), url);
+  }
+  if ((match = path.match(/^\/api\/media\/([^/]+)\/replace$/)) && method === 'POST') {
+    return handleReplaceMedia(request, env, decodeURIComponent(match[1]));
+  }
   if ((match = path.match(/^\/api\/media\/([^/]+)$/)) && method === 'DELETE') {
-    const id = decodeURIComponent(match[1]);
-    const row = await db.prepare('SELECT * FROM media_items WHERE id = ?').bind(id).first();
-    if (!row) throw new ApiError(404, 'not_found', 'Media item not found');
-    if (row.storage_key && env.MEDIA) await env.MEDIA.delete(row.storage_key);
-    await db.prepare('DELETE FROM media_items WHERE id = ?').bind(id).run();
-    return json(request, env, { ok: true, deleted: id });
+    return handleDeleteMedia(request, env, decodeURIComponent(match[1]));
+  }
+  if ((match = path.match(/^\/api\/content\/([^/]+)\/attach-media$/)) && method === 'POST') {
+    return handleAttachMedia(request, env, decodeURIComponent(match[1]));
   }
 
   if (method === 'GET' && path === '/api/analytics/summary') {

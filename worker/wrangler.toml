@@ -13,6 +13,18 @@ crons = ["*/5 * * * *"]
 # Pages origin serving https://arokodheeway-stonner.github.io/aivora-autopilot/
 ALLOWED_ORIGIN = "https://arokodheeway-stonner.github.io"
 META_GRAPH_VERSION = "v21.0"
+# Supabase Storage (media only; backend stays Cloudflare Workers + D1).
+# SUPABASE_URL is your project URL, e.g. "https://<project-ref>.supabase.co"
+# (not a secret, but left blank until you create the project — see
+# docs/SUPABASE_SETUP.md). Uploads/generation return an honest
+# media_storage_not_configured error while this is blank.
+SUPABASE_URL = ""
+SUPABASE_BUCKET = "aivora-media"
+# Keep "false" for a private bucket + signed URLs (recommended). Only set
+# "true" if you deliberately made the bucket public in Supabase.
+SUPABASE_BUCKET_PUBLIC = "false"
+# Optional image-generation model override (or set it in dashboard Settings).
+AI_IMAGE_MODEL = ""
 
 [[d1_databases]]
 binding = "DB"
@@ -21,12 +33,6 @@ database_name = "aivora-autopilot"
 database_id = "32384f4a-bc43-4855-a8cd-2b66ebc2dd57"
 migrations_dir = "../database/migrations"
 
-# Optional media storage. Uncomment after `wrangler r2 bucket create aivora-autopilot-media`.
-# Without it, POST /api/media/upload honestly returns 501 and media is registered by URL.
-# [[r2_buckets]]
-# binding = "MEDIA"
-# bucket_name = "aivora-autopilot-media"
-
 # Secrets — set with `wrangler secret put <NAME>`, never commit real values:
 #   SETUP_TOKEN            one-time token required to create the owner account
 #   TOKEN_ENCRYPTION_KEY   base64-encoded 32-byte key for AES-GCM token/key encryption
@@ -34,3 +40,4 @@ migrations_dir = "../database/migrations"
 #   META_APP_SECRET        Meta app secret
 #   META_REDIRECT_URI      e.g. https://aivora-autopilot.<account>.workers.dev/api/meta/oauth/callback
 #   AI_API_KEY             optional; alternative to storing the AI key (encrypted) in settings
+#   SUPABASE_SERVICE_ROLE_KEY  Supabase service-role key (media storage; NEVER in frontend/GitHub)

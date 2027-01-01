@@ -20,6 +20,7 @@ export async function getAiConfig(env) {
     provider: row?.provider || 'openai-compatible',
     baseUrl: (row?.base_url || 'https://api.openai.com/v1').replace(/\/+$/, ''),
     model: row?.model || 'gpt-4o-mini',
+    imageModel: env.AI_IMAGE_MODEL || row?.image_model || '',
     temperature: row?.temperature ?? 0.7,
     maxTokens: row?.max_tokens ?? 1200,
     apiKey,
@@ -222,4 +223,74 @@ export function detectRepetition(caption, existingCaptions = [], threshold = 0.6
     }
   });
   return { repetitive: maxSimilarity >= threshold, maxSimilarity, mostSimilarIndex };
+}
+
+// --- Image generation (IMAGES ONLY — this platform never generates video) ---
+
+export const BRAND_IMAGE_STYLE = [
+  'Design a premium social media graphic for AIVORA AI Creator Academy.',
+  'Official palette only: warm cream #FFF8F0 background, ocean teal #159EAA,',
+  'soft coral #E58B73, deep plum #49364A text, butter gold #F2D58A accents.',
+  'Clean modern composition, generous spacing, friendly and educational.',
+  'Do not render any text, letters, logos or watermarks unless explicitly requested below.',
+].join(' ');
+
+/**
+ * generateImage(env, { prompt, size }) -> { bytes, mimeType, model, revisedPrompt }
+ * OpenAI-compatible POST {baseUrl}/images/generations. Honest 503 when the
+ * provider key or image model is not configured — never a fake image.
+ */
+export async function generateImage(env, { prompt, size = '1024x1024' } = {}) {
+  const config = await getAiConfig(env);
+  if (!config.apiKey) {
+    throw new ApiError(503, 'ai_not_configured',
+      'AI provider is not configured. Add an API key in Settings or set the AI_API_KEY secret before generating images.');
+  }
+  if (!config.imageModel) {
+    throw new ApiError(503, 'ai_image_model_not_configured',
+      'No image model is configured. Set an image model in Settings (AI provider) or the AI_IMAGE_MODEL Worker variable.');
+  }
+  const cleanPrompt = String(prompt || '').trim();
+  if (!cleanPrompt) throw new ApiError(400, 'validation_error', 'prompt is required');
+  let response;
+  try {
+    response = await fetch(`${config.baseUrl}/images/generations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
+      body: JSON.stringify({
+        model: config.imageModel,
+        prompt: `${BRAND_IMAGE_STYLE}\n\nImage brief: ${cleanPrompt}`,
+        n: 1,
+        size,
+        response_format: 'b64_json',
+      }),
+    });
+  } catch (err) {
+    throw new ApiError(502, 'ai_provider_unreachable', `AI image request failed: ${err.message}`);
+  }
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new ApiError(502, 'ai_provider_error',
+      `AI image provider error: ${data?.error?.message || `HTTP ${response.status}`}`);
+  }
+  const first = data?.data?.[0];
+  if (first?.b64_json) {
+    const binary = atob(first.b64_json);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return { bytes, mimeType: 'image/png', model: config.imageModel, revisedPrompt: first.revised_prompt || null };
+  }
+  if (first?.url) {
+    const img = await fetch(first.url).catch((err) => {
+      throw new ApiError(502, 'ai_provider_error', `Could not download generated image: ${err.message}`);
+    });
+    if (!img.ok) throw new ApiError(502, 'ai_provider_error', `Could not download generated image (HTTP ${img.status})`);
+    return {
+      bytes: new Uint8Array(await img.arrayBuffer()),
+      mimeType: img.headers.get('content-type') || 'image/png',
+      model: config.imageModel,
+      revisedPrompt: first.revised_prompt || null,
+    };
+  }
+  throw new ApiError(502, 'ai_invalid_response', 'AI image provider returned no image');
 }

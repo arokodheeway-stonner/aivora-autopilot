@@ -71,7 +71,7 @@ npx wrangler secret put TOKEN_ENCRYPTION_KEY
 npx wrangler secret put META_APP_ID
 npx wrangler secret put META_APP_SECRET
 npx wrangler secret put META_REDIRECT_URI
-npx wrangler secret put AI_API_KEY   # optional
+npx wrangler secret put AI_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY   # optional
 ```
 
 | Secret | Value |
@@ -145,20 +145,14 @@ The cron handler only publishes items that are due, eligible, and —
 for APPROVAL-class content — approved by you. Pausing autopilot in the
 dashboard stops scheduled publishing; it does not delete anything.
 
-## 8. Optional: R2 for media
+## 8. Media storage (Supabase)
 
-If/when media uploads outgrow passing URLs to Meta, Cloudflare R2 can
-store images/video for publishing. It is **optional** and not required
-for the first deployment:
-
-```bash
-npx wrangler r2 bucket create aivora-autopilot-media
-```
-
-Then add the R2 binding to `worker/wrangler.toml` and redeploy. R2 has
-its own free allowance and then usage pricing — check current pricing
-before enabling it, and do not make the bucket public unless you
-understand exactly what that exposes.
+Media files (AI-generated images, your uploaded images and videos) are
+stored in **Supabase Storage**, not Cloudflare. Create the private
+`aivora-media` bucket and configure `SUPABASE_URL` +
+the `SUPABASE_SERVICE_ROLE_KEY` Worker secret as described in
+[SUPABASE_SETUP.md](SUPABASE_SETUP.md). No extra Cloudflare storage
+service or bucket is required.
 
 ## Free-tier limits (check current values)
 

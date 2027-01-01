@@ -45,6 +45,11 @@
     refresh: "<path d=\"M20 12a8 8 0 1 1-2.3-5.6\"/><path d=\"M20 3.5V8h-4.5\"/>",
     prev: "<path d=\"m14.5 5.5-6.5 6.5 6.5 6.5\"/>",
     next: "<path d=\"m9.5 5.5 6.5 6.5-6.5 6.5\"/>",
+    video: "<rect x=\"3\" y=\"6\" width=\"13\" height=\"12\" rx=\"3\"/><path d=\"m16 10.5 5-3v9l-5-3z\"/>",
+    upload: "<path d=\"M12 16V5M7.5 9.5 12 5l4.5 4.5\"/><path d=\"M4 19h16\"/>",
+    search: "<circle cx=\"11\" cy=\"11\" r=\"6.5\"/><path d=\"m16 16 4.5 4.5\"/>",
+    trash: "<path d=\"M4 7h16M9 7V5h6v2M6.5 7l1 13h9l1-13M10 11v6M14 11v6\"/>",
+    eye: "<path d=\"M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>",
     external: "<path d=\"M14 5h5v5\"/><path d=\"M19 5l-7 7\"/><path d=\"M19 14v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5\"/>"
   };
   function icon(name) {
@@ -178,8 +183,14 @@
     var when = item.scheduledAt ? "Scheduled " + fmtDate(item.scheduledAt)
       : item.publishedAt ? "Published " + fmtDate(item.publishedAt)
       : "Created " + fmtDate(item.createdAt);
+    var waitingVideo = item.waitingForVideo || item.mediaStatus === "waiting_for_video" ||
+      (item.mediaRequirement === "video" && !item.videoUrl && !item.mediaId);
     var thumb = img ? '<img class="thumb" src="' + esc(img) + '" alt="" loading="lazy">'
-      : '<span class="thumb thumb-placeholder" aria-hidden="true">' + icon("sparkles") + "</span>";
+      : '<span class="thumb thumb-placeholder" aria-hidden="true">' + icon(waitingVideo ? "video" : "sparkles") + "</span>";
+    var mediaBadge = waitingVideo
+      ? '<p class="small"><span class="pill pill-bad">' + icon("video") + ' VIDEO REQUIRED — waiting for your video</span></p>'
+      : (item.mediaRequirement === "video" && (item.videoUrl || item.mediaId)
+        ? '<p class="small"><span class="pill pill-teal">' + icon("video") + ' Video attached</span></p>' : "");
     var classification = item.classification
       ? '<p class="small"><span class="pill ' + (/approval|sensitive|promo|pric/i.test(item.classification) ? "pill-warn" : "pill-teal") + '">' +
         esc(item.classification) + "</span>" +
@@ -192,13 +203,15 @@
         '<button type="button" class="btn btn-danger btn-sm" data-act="reject" data-id="' + esc(item.id) + '">Reject</button>' : "") +
       '<button type="button" class="btn btn-gold btn-sm" data-act="publish-now" data-id="' + esc(item.id) + '">Publish now</button>' +
       '<button type="button" class="btn btn-ghost btn-sm" data-act="schedule" data-id="' + esc(item.id) + '">Schedule</button>' +
+      (waitingVideo ? '<label class="btn btn-coral btn-sm">' + icon("upload") + ' Upload video' +
+        '<input type="file" accept="video/*" hidden data-video-upload="' + esc(item.id) + '"></label>' : "") +
       '<button type="button" class="btn btn-danger btn-sm" data-act="cancel" data-id="' + esc(item.id) + '">Cancel</button></div>';
     return '<article class="card list-item">' + thumb + '<div class="item-main">' +
       '<div class="row-between"><span class="item-title">' + esc(item.title || item.topic || "Untitled post") + "</span>" + statusBadge(item.status) + "</div>" +
       '<p class="small muted">' + esc(platformLabel(item.platforms)) + (item.category ? " · " + esc(item.category) : "") + " · " + esc(when) + "</p>" +
       (item.caption ? '<p class="caption-preview clamp">' + esc(item.caption) + "</p>" : "") +
       (item.hashtags ? '<p class="small" style="color:var(--teal-dark)">' + esc(Array.isArray(item.hashtags) ? item.hashtags.join(" ") : item.hashtags) + "</p>" : "") +
-      classification +
+      classification + mediaBadge +
       (item.error ? '<div class="alert alert-error">' + esc(item.error) + "</div>" : "") +
       actions + "</div></article>";
   }
@@ -224,6 +237,20 @@
         } catch (e) { toast(errMsg(e), "error"); busy(btn, false); }
       });
     });
+    $all("[data-video-upload]", root).forEach(function (input) {
+      input.addEventListener("change", async function () {
+        var file = input.files && input.files[0];
+        if (!file) return;
+        var postId = input.getAttribute("data-video-upload");
+        var form = new FormData(); form.append("file", file); form.append("postId", postId);
+        toast("Uploading your video…");
+        try {
+          await API.upload("/api/media/upload", form);
+          toast("Video uploaded and attached. Preview it before approval or scheduling.", "ok");
+          if (refresh) refresh(); else render();
+        } catch (e) { toast(errMsg(e), "error"); }
+      });
+    });
   }
   function previewContent(item, refresh) {
     var img = safeUrl(item.imageUrl), vid = safeUrl(item.videoUrl);
@@ -231,7 +258,9 @@
       '<div class="row-between"><h2>' + esc(item.title || item.topic || "Post preview") + "</h2>" + statusBadge(item.status) + "</div>" +
       '<p class="small muted">' + esc(platformLabel(item.platforms)) + (item.category ? " · " + esc(item.category) : "") + "</p>" +
       (img ? '<img class="preview" src="' + esc(img) + '" alt="Post image">' : "") +
-      (vid ? '<p><a href="' + esc(vid) + '" target="_blank" rel="noopener noreferrer">Open attached video ' + icon("external") + '</a></p>' : "") +
+      (vid ? '<video class="preview" src="' + esc(vid) + '" controls preload="metadata" playsinline></video>' : "") +
+      (item.waitingForVideo || item.mediaStatus === "waiting_for_video"
+        ? '<div class="alert alert-warn"><strong>VIDEO REQUIRED.</strong> Upload your video for this post — it cannot be approved or published until you supply one. Autopilot never generates videos.</div>' : "") +
       '<p class="caption-preview mt">' + esc(item.caption || "(No caption yet)") + "</p>" +
       (item.hashtags ? '<p style="color:var(--teal-dark)">' + esc(Array.isArray(item.hashtags) ? item.hashtags.join(" ") : item.hashtags) + "</p>" : "") +
       (item.classification ? '<p class="small"><strong>Classification:</strong> ' + esc(item.classification) +
@@ -642,9 +671,21 @@
       '<label for="title">Title</label><input id="title" placeholder="Post title" value="' + esc(item.title || "") + '">' +
       '<label for="caption">Caption</label><textarea id="caption" rows="7" placeholder="Write your caption, or generate one above and edit it here.">' + esc(item.caption || "") + "</textarea>" +
       '<label for="hashtags">Hashtags</label><input id="hashtags" placeholder="#AivoraTales #AICreator" value="' + esc(Array.isArray(item.hashtags) ? item.hashtags.join(" ") : (item.hashtags || "")) + '">' +
-      '<div class="grid grid-2"><div><label for="imageUrl">Image URL (public)</label><input id="imageUrl" type="url" placeholder="https://…" value="' + esc(item.imageUrl || "") + '">' +
-      '<p class="field-hint">Or register media first in the <a href="#/media">Media library</a> and paste its public URL.</p><div id="imgPreview"></div></div>' +
-      '<div><label for="videoUrl">Video URL (public, optional)</label><input id="videoUrl" type="url" placeholder="https://…" value="' + esc(item.videoUrl || "") + '"></div></div>' +
+      '<label for="mediaRequirement">Media for this post</label><select id="mediaRequirement">' +
+        [["none", "Text only / optional media"], ["image", "Image (Autopilot can generate it)"], ["video", "VIDEO REQUIRED — I will upload my video"]]
+          .map(function (o) { return '<option value="' + o[0] + '"' + ((item.mediaRequirement || "none") === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") +
+      '</select><p class="field-hint">Autopilot generates <strong>images only</strong> — never videos. ' +
+      'Choose VIDEO REQUIRED and you will be notified to upload your own video; the post cannot publish without it.</p>' +
+      '<div id="videoRequiredNote"></div>' +
+      '<div class="grid grid-2"><div><label for="imageUrl">Image URL (optional)</label><input id="imageUrl" type="url" placeholder="https://…" value="' + esc(item.imageUrl || "") + '">' +
+      '<p class="field-hint">Or generate a branded image below, or pick from the <a href="#/media">Media library</a>.</p><div id="imgPreview"></div>' +
+      '<label for="imagePrompt">Generate image with AI</label><input id="imagePrompt" placeholder="e.g. Beginner creator designing a consistent AI character">' +
+      '<p class="mt"><button type="button" class="btn btn-coral" id="genImageBtn">' + icon("sparkles") + ' Generate image</button></p>' +
+      '<div id="genImageAlert"></div></div>' +
+      '<div><label for="videoUrl">Video URL (optional)</label><input id="videoUrl" type="url" placeholder="https://…" value="' + esc(item.videoUrl || "") + '">' +
+      '<label for="videoFile">…or upload your video</label><input id="videoFile" type="file" accept="video/*">' +
+      '<p class="field-hint">Your video is stored in Supabase Storage and attached to this post. Save the post first if it is new.</p>' +
+      '<div id="videoPreview"></div></div></div>' +
       '<label for="scheduleAt">Schedule for (optional, ' + esc(state.timezone) + ')</label><input id="scheduleAt" type="datetime-local" value="' + esc(localInputValue(item.scheduledAt)) + '">' +
       '<div class="row mt"><button type="button" class="btn btn-ghost" id="saveDraftBtn">Save draft</button>' +
       '<button type="button" class="btn btn-primary" id="submitBtn">Submit for approval</button>' +
@@ -658,14 +699,59 @@
       if ($("#platIg").checked) out.push("instagram");
       return out;
     }
+    var attachedMediaId = item.mediaId || null;
     function payload() {
       return {
         title: $("#title").value.trim(), topic: $("#topic").value.trim(),
         category: $("#category").value, platforms: selectedPlatforms(),
         caption: $("#caption").value, hashtags: $("#hashtags").value.trim(),
-        imageUrl: $("#imageUrl").value.trim(), videoUrl: $("#videoUrl").value.trim()
+        imageUrl: $("#imageUrl").value.trim(), videoUrl: $("#videoUrl").value.trim(),
+        mediaRequirement: $("#mediaRequirement").value, mediaId: attachedMediaId
       };
     }
+    function showVideoNote() {
+      var req = $("#mediaRequirement").value;
+      $("#videoRequiredNote").innerHTML = req === "video" && !$("#videoUrl").value.trim() && !attachedMediaId
+        ? '<div class="alert alert-warn"><strong>VIDEO REQUIRED.</strong> You will be notified to upload your video. This post cannot be approved or published until you supply it.</div>' : "";
+      var vid = safeUrl($("#videoUrl").value);
+      $("#videoPreview").innerHTML = vid ? '<video src="' + esc(vid) + '" controls preload="metadata" playsinline style="width:100%;max-height:240px;border-radius:14px;margin-top:.6rem"></video>' : "";
+    }
+    $("#mediaRequirement").addEventListener("change", showVideoNote);
+    $("#videoUrl").addEventListener("input", showVideoNote);
+    showVideoNote();
+    $("#genImageBtn").addEventListener("click", async function () {
+      var prompt = $("#imagePrompt").value.trim() || $("#topic").value.trim() || $("#title").value.trim();
+      if (!prompt) { toast("Describe the image first (or enter a topic).", "error"); $("#imagePrompt").focus(); return; }
+      var btn = this; busy(btn, true, "Generating image…");
+      $("#genImageAlert").innerHTML = "";
+      try {
+        var res = await API.post("/api/media/generate-image", { prompt: prompt, postId: editId || undefined });
+        var media = res.item || {};
+        attachedMediaId = media.id || attachedMediaId;
+        if (media.previewUrl || media.url) $("#imageUrl").value = media.previewUrl || media.url;
+        if ($("#mediaRequirement").value === "none") $("#mediaRequirement").value = "image";
+        showImagePreview(); showVideoNote();
+        toast(editId ? "Image generated, stored and attached to this post." : "Image generated and stored — it will attach when you save.", "ok");
+      } catch (e) {
+        $("#genImageAlert").innerHTML = '<div class="alert ' + (e.status === 503 ? "alert-warn" : "alert-error") + '">' +
+          esc(errMsg(e)) + (e.status === 503 ? ' See <a href="#/settings">Settings</a> and the Supabase setup guide.' : "") + "</div>";
+      } finally { busy(btn, false); }
+    });
+    $("#videoFile").addEventListener("change", async function () {
+      var file = this.files && this.files[0];
+      if (!file) return;
+      if (!editId) { toast("Save the post first, then edit it to upload your video — or upload from the Media library.", "error"); return; }
+      var form = new FormData(); form.append("file", file); form.append("postId", editId);
+      toast("Uploading your video…");
+      try {
+        var res = await API.upload("/api/media/upload", form);
+        attachedMediaId = (res.item && res.item.id) || attachedMediaId;
+        if (res.post && res.post.videoUrl) $("#videoUrl").value = res.post.videoUrl;
+        else if (res.item && (res.item.previewUrl || res.item.url)) $("#videoUrl").value = res.item.previewUrl || res.item.url;
+        showVideoNote();
+        toast("Video uploaded and attached. Preview it above before approval or scheduling.", "ok");
+      } catch (e) { toast(errMsg(e), "error"); }
+    });
     function showImagePreview() {
       var url = safeUrl($("#imageUrl").value);
       $("#imgPreview").innerHTML = url ? '<img src="' + esc(url) + '" alt="Image preview" style="width:100%;max-height:220px;object-fit:cover;border-radius:14px;margin-top:.6rem">' : "";
@@ -837,7 +923,8 @@
       var time = d ? d.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" }) : "";
       return '<button type="button" class="cal-event" style="' + statusColour(i.status) + '" data-cal-id="' + esc(i.id) +
         '" title="' + esc((i.title || i.topic || "Post") + " · " + (i.status || "")) + '">' +
-        esc(time + " " + (i.title || i.topic || "Untitled")) + "</button>";
+        esc(time + " " + ((i.waitingForVideo || i.mediaStatus === "waiting_for_video") ? "VIDEO REQUIRED · " : "") +
+          (i.title || i.topic || "Untitled")) + "</button>";
     }
     var title = cursor.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
     if (mode === "day") title = cursor.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -913,38 +1000,152 @@
   /* ---------- media library ---------- */
   async function viewMedia() {
     appEl.innerHTML = pageHead("Media", "Media library",
-      "Register public image/video URLs for posts, or upload a file if storage is configured.") + loading("Loading media…");
-    var items = [], loadError = null;
-    try { var res = await API.get("/api/media"); items = asArray(res.items || res.media || res); }
-    catch (e) { loadError = e; }
+      "Autopilot generates images only. Videos are always uploaded by you.") + loading("Loading media…");
+    var items = [], loadError = null, storage = {};
+    try {
+      var res = await API.get("/api/media?limit=200");
+      items = asArray(res.items || res.media || res);
+      storage = res.storage || {};
+    } catch (e) { loadError = e; }
+    var filter = "all", query = "";
     appEl.innerHTML = pageHead("Media", "Media library",
-      "Register public image/video URLs for posts, or upload a file if storage is configured.") +
-      '<div id="mediaAlert"></div><div class="grid grid-2 mb">' +
-      '<section class="card"><h2>Register a public URL</h2><form id="mediaUrlForm">' +
+      "Generated and uploaded images, plus your videos — stored in Supabase Storage. Autopilot never generates videos.") +
+      '<div id="mediaAlert"></div>' +
+      (storage.configured === false
+        ? '<div class="alert alert-warn"><strong>Supabase Storage is not configured yet.</strong> ' +
+          "Uploads and AI image generation will say so honestly until SUPABASE_URL and the " +
+          "SUPABASE_SERVICE_ROLE_KEY Worker secret are set (see the Supabase setup guide). " +
+          "Registering a public URL still works.</div>" : "") +
+      '<div class="grid grid-2 mb">' +
+      '<section class="card"><h2>' + icon("upload") + ' Upload media</h2><form id="mediaUploadForm">' +
+      '<label for="mediaFile">Image or your video file</label><input id="mediaFile" type="file" accept="image/*,video/*" required>' +
+      '<p class="field-hint">From your phone or computer. Stored privately in Supabase; previews and Meta publishing use signed URLs.</p>' +
+      '<p class="mt"><button type="submit" class="btn btn-coral" id="mediaUploadBtn">Upload</button></p></form></section>' +
+      '<section class="card"><h2>' + icon("sparkles") + ' Generate image</h2><form id="mediaGenForm">' +
+      '<label for="genPrompt">Image brief</label><input id="genPrompt" placeholder="e.g. Educational graphic: 3 steps to a consistent AI character">' +
+      '<p class="field-hint">Branded AIVORA colours are applied automatically. Images only — never video.</p>' +
+      '<p class="mt"><button type="submit" class="btn btn-primary" id="mediaGenBtn">Generate image</button></p></form></section></div>' +
+      '<section class="card mb"><h2>Register a public URL</h2><form id="mediaUrlForm">' +
       '<label for="mediaUrl">Public URL</label><input id="mediaUrl" type="url" required placeholder="https://…/image.jpg">' +
       '<div class="grid grid-2"><div><label for="mediaType">Type</label><select id="mediaType"><option value="image">Image</option><option value="video">Video</option></select></div>' +
       '<div><label for="mediaName">Name (optional)</label><input id="mediaName" placeholder="e.g. Mama Bisi cover"></div></div>' +
-      '<p class="mt"><button type="submit" class="btn btn-primary" id="mediaAddBtn">Add to library</button></p></form></section>' +
-      '<section class="card"><h2>Upload a file</h2><form id="mediaUploadForm">' +
-      '<label for="mediaFile">Image or video file</label><input id="mediaFile" type="file" accept="image/*,video/*" required>' +
-      '<p class="field-hint">Uploads need Cloudflare R2 storage configured on the Worker. If it is not, the API will say so and you can use a public URL instead.</p>' +
-      '<p class="mt"><button type="submit" class="btn btn-coral" id="mediaUploadBtn">Upload</button></p></form></section></div>' +
-      (loadError ? errorState(loadError, "media")
-        : items.length ? '<div class="media-grid">' + items.map(function (m) {
-            var url = safeUrl(m.url);
-            var isVideo = /video/i.test(m.mediaType || m.type || "") || /\.(mp4|mov|webm)(\?|$)/i.test(url);
-            return '<article class="card media-card">' +
-              (url && isVideo ? '<video src="' + esc(url) + '" controls preload="metadata"></video>'
-                : url ? '<img src="' + esc(url) + '" alt="' + esc(m.filename || m.name || "Media") + '" loading="lazy">'
-                : '<div class="thumb-placeholder" style="height:150px;display:grid;place-items:center">' + icon("media") + '</div>') +
-              '<p class="item-title mt">' + esc(m.filename || m.name || "Untitled media") + '</p><p class="small muted">' +
-              esc(m.mediaType || m.type || (isVideo ? "video" : "image")) + (m.createdAt ? " · " + esc(fmtDate(m.createdAt)) : "") + "</p>" +
-              (url ? '<p class="small" style="overflow-wrap:anywhere"><a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(url) + "</a></p>" : "") +
-              '<div class="row mt">' + (url ? '<button type="button" class="btn btn-ghost btn-sm" data-copy="' + esc(url) + '">Copy URL</button>' : "") +
-              '<button type="button" class="btn btn-danger btn-sm" data-media-delete="' + esc(m.id) + '">Delete</button></div></article>';
-          }).join("") + "</div>"
-        : emptyState("media", "No media yet", "Add a public image or video URL above to reuse it in posts."));
+      '<p class="mt"><button type="submit" class="btn btn-ghost" id="mediaAddBtn">Add to library</button></p></form></section>' +
+      '<div class="row-between mb"><div class="tabs" style="margin:0" role="tablist">' +
+      [["all", "All"], ["generated", "Generated images"], ["uploaded-images", "Uploaded images"], ["videos", "Videos"]]
+        .map(function (f, i) {
+          return '<button type="button" class="tab' + (i === 0 ? " active" : "") + '" data-media-filter="' + f[0] + '">' + f[1] + "</button>";
+        }).join("") + "</div>" +
+      '<label class="search-box">' + icon("search") +
+      '<input id="mediaSearch" type="search" placeholder="Search filename or prompt" aria-label="Search media"></label></div>' +
+      '<div id="mediaGrid"></div>';
     bindRetry(appEl);
+
+    function matches(m) {
+      var isVideo = m.mediaType === "video";
+      if (filter === "generated" && !(m.source === "generated" && !isVideo)) return false;
+      if (filter === "uploaded-images" && !(m.source === "upload" && !isVideo)) return false;
+      if (filter === "videos" && !isVideo) return false;
+      if (query) {
+        var hay = ((m.filename || "") + " " + (m.generationPrompt || "")).toLowerCase();
+        if (hay.indexOf(query) === -1) return false;
+      }
+      return true;
+    }
+    function mediaCard(m) {
+      var url = safeUrl(m.previewUrl || m.url);
+      var isVideo = m.mediaType === "video";
+      var sourceLabel = m.source === "generated" ? "Generated image"
+        : m.source === "upload" ? (isVideo ? "Your uploaded video" : "Uploaded image") : "Public URL";
+      var usage = asArray(m.usedBy);
+      return '<article class="card media-card">' +
+        (url && isVideo ? '<video src="' + esc(url) + '" controls preload="metadata" playsinline></video>'
+          : url ? '<img src="' + esc(url) + '" alt="' + esc(m.filename || "Media") + '" loading="lazy">'
+          : '<div class="thumb-placeholder" style="height:150px;display:grid;place-items:center">' + icon(isVideo ? "video" : "media") + "</div>") +
+        '<p class="item-title mt">' + esc(m.filename || "Untitled media") + "</p>" +
+        '<p class="small"><span class="pill ' + (m.source === "generated" ? "pill-teal" : "pill-muted") + '">' + esc(sourceLabel) + "</span> " +
+        (m.uploadStatus === "failed" ? '<span class="pill pill-bad">Upload failed — replace to retry</span>' : "") +
+        (m.generationStatus === "failed" ? '<span class="pill pill-bad">Generation failed</span>' : "") + "</p>" +
+        '<p class="small muted">' + esc(m.mediaType || "") +
+          (m.sizeBytes ? " · " + esc(Math.max(1, Math.round(m.sizeBytes / 1024)).toLocaleString()) + " KB" : "") +
+          (m.createdAt ? " · " + esc(fmtDate(m.createdAt)) : "") + "</p>" +
+        (m.generationPrompt ? '<p class="small muted clamp">' + esc(m.generationPrompt) + "</p>" : "") +
+        (m.error ? '<div class="alert alert-error">' + esc(m.error) + "</div>" : "") +
+        '<p class="small">' + (usage.length
+          ? "Used by: " + usage.map(function (u) {
+              return '<a href="#/create?id=' + encodeURIComponent(u.id) + '">' + esc(u.title) + "</a> (" + esc(String(u.status || "").replace(/_/g, " ")) + ")";
+            }).join(", ")
+          : '<span class="muted">Not attached to a post yet.</span>') + "</p>" +
+        '<div class="row mt">' +
+        '<button type="button" class="btn btn-ghost btn-sm" data-media-preview="' + esc(m.id) + '">' + icon("eye") + " Preview</button>" +
+        '<label class="btn btn-ghost btn-sm">' + icon("refresh") + " Replace" +
+        '<input type="file" accept="image/*,video/*" hidden data-media-replace="' + esc(m.id) + '"></label>' +
+        '<button type="button" class="btn btn-danger btn-sm" data-media-delete="' + esc(m.id) + '">' + icon("trash") + " Delete</button></div></article>";
+    }
+    function draw() {
+      var grid = $("#mediaGrid");
+      if (loadError) { grid.innerHTML = errorState(loadError, "media"); bindRetry(grid); return; }
+      var shown = items.filter(matches);
+      grid.innerHTML = shown.length
+        ? '<div class="media-grid">' + shown.map(mediaCard).join("") + "</div>"
+        : emptyState("media", items.length ? "Nothing matches" : "No media yet",
+            items.length ? "Try another filter or search." :
+              "Generate a branded image, upload your own image or video, or register a public URL.");
+      bindCards(grid);
+    }
+    function bindCards(root) {
+      var byId = {}; items.forEach(function (m) { byId[m.id] = m; });
+      $all("[data-media-preview]", root).forEach(function (b) {
+        b.addEventListener("click", async function () {
+          var m = byId[b.getAttribute("data-media-preview")];
+          var url = safeUrl(m.previewUrl || m.url);
+          try {
+            var r = await API.get("/api/media/" + encodeURIComponent(m.id) + "/url");
+            if (r.url) url = r.url;
+          } catch (e) { /* fall back to list preview */ }
+          openModal('<div class="row-between"><h2>' + esc(m.filename || "Media preview") + "</h2></div>" +
+            (url && m.mediaType === "video"
+              ? '<video class="preview" src="' + esc(url) + '" controls preload="metadata" playsinline></video>'
+              : url ? '<img class="preview" src="' + esc(url) + '" alt="' + esc(m.filename || "Media") + '">'
+              : '<div class="alert alert-warn">No preview available — the upload may have failed. Use Replace to retry.</div>') +
+            '<p class="small muted mt">' + esc(m.source || "") + " · " + esc(m.mediaType || "") +
+            (m.storagePath ? " · " + esc(m.storagePath) : "") + "</p>" +
+            '<div class="row mt"><button type="button" class="btn btn-ghost btn-sm" data-close-btn>Close</button></div>');
+          $all("[data-close-btn]", document.getElementById("modalRoot")).forEach(function (x) {
+            x.addEventListener("click", closeModal);
+          });
+        });
+      });
+      $all("[data-media-replace]", root).forEach(function (input) {
+        input.addEventListener("change", async function () {
+          var file = input.files && input.files[0];
+          if (!file) return;
+          var form = new FormData(); form.append("file", file);
+          toast("Replacing media…");
+          try {
+            await API.upload("/api/media/" + encodeURIComponent(input.getAttribute("data-media-replace")) + "/replace", form);
+            toast("Media replaced. Posts using it now point to the new file.", "ok"); viewMedia();
+          } catch (e) { toast(errMsg(e), "error"); }
+        });
+      });
+      $all("[data-media-delete]", root).forEach(function (b) {
+        b.addEventListener("click", async function () {
+          var m = byId[b.getAttribute("data-media-delete")];
+          var used = asArray(m.usedBy).length;
+          if (!confirmAction("Delete this media item?" + (used ? " It is attached to " + used + " post(s), which will lose this media (a VIDEO REQUIRED post will wait for a new upload)." : ""))) return;
+          try {
+            await API.del("/api/media/" + encodeURIComponent(m.id));
+            toast("Deleted.", "ok"); viewMedia();
+          } catch (e) { toast(errMsg(e), "error"); }
+        });
+      });
+    }
+    $all("[data-media-filter]").forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        $all("[data-media-filter]").forEach(function (t) { t.classList.remove("active"); });
+        tab.classList.add("active"); filter = tab.getAttribute("data-media-filter"); draw();
+      });
+    });
+    $("#mediaSearch").addEventListener("input", function () { query = this.value.trim().toLowerCase(); draw(); });
     $("#mediaUrlForm").addEventListener("submit", async function (e) {
       e.preventDefault();
       var btn = $("#mediaAddBtn"); busy(btn, true, "Adding…");
@@ -961,29 +1162,28 @@
       var form = new FormData(); form.append("file", file);
       try {
         await API.upload("/api/media/upload", form);
-        toast("Upload complete.", "ok"); viewMedia();
+        toast("Upload complete — stored in Supabase.", "ok"); viewMedia();
       } catch (err) {
-        if (err.status === 501) {
-          $("#mediaAlert").innerHTML = '<div class="alert alert-warn"><strong>Upload storage is not configured.</strong> ' +
-            esc(errMsg(err)) + " Register a public URL instead — that works without R2.</div>";
-        } else { $("#mediaAlert").innerHTML = '<div class="alert alert-error">' + esc(errMsg(err)) + "</div>"; }
+        $("#mediaAlert").innerHTML = '<div class="alert ' + (err.status === 503 ? "alert-warn" : "alert-error") + '">' +
+          esc(errMsg(err)) + "</div>";
         busy(btn, false);
       }
     });
-    $all("[data-copy]").forEach(function (b) {
-      b.addEventListener("click", function () {
-        var url = b.getAttribute("data-copy");
-        if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () { toast("URL copied.", "ok"); });
-        else toast(url);
-      });
+    $("#mediaGenForm").addEventListener("submit", async function (e) {
+      e.preventDefault();
+      var prompt = $("#genPrompt").value.trim();
+      if (!prompt) { toast("Describe the image first.", "error"); $("#genPrompt").focus(); return; }
+      var btn = $("#mediaGenBtn"); busy(btn, true, "Generating image…");
+      try {
+        await API.post("/api/media/generate-image", { prompt: prompt });
+        toast("Image generated and stored in Supabase.", "ok"); viewMedia();
+      } catch (err) {
+        $("#mediaAlert").innerHTML = '<div class="alert ' + (err.status === 503 ? "alert-warn" : "alert-error") + '">' +
+          esc(errMsg(err)) + "</div>";
+        busy(btn, false);
+      }
     });
-    $all("[data-media-delete]").forEach(function (b) {
-      b.addEventListener("click", async function () {
-        if (!confirmAction("Delete this media item from the library?")) return;
-        try { await API.del("/api/media/" + encodeURIComponent(b.getAttribute("data-media-delete"))); toast("Deleted.", "ok"); viewMedia(); }
-        catch (err) { toast(errMsg(err), "error"); }
-      });
-    });
+    draw();
   }
 
   /* ---------- AI assistant ---------- */
@@ -1364,12 +1564,24 @@
         '<form id="aiForm"><label for="aiProvider">Provider name</label><input id="aiProvider" placeholder="e.g. openai-compatible" value="' + esc(ai.provider || "") + '">' +
         '<label for="aiBaseUrl">Base URL</label><input id="aiBaseUrl" type="url" placeholder="https://api.example.com/v1" value="' + esc(ai.baseUrl || "") + '">' +
         '<label for="aiModel">Model</label><input id="aiModel" placeholder="Model name" value="' + esc(ai.model || "") + '">' +
+        '<label for="aiImageModel">Image model (for generated images)</label><input id="aiImageModel" placeholder="e.g. your provider image model" value="' + esc(ai.imageModel || "") + '">' +
+        '<p class="field-hint">' + (ai.imageConfigured ? "Image generation is configured." :
+          "Image generation needs an API key and an image model. Autopilot generates images only — never videos.") + "</p>" +
         '<label for="aiApiKey">API key (write-only)</label><input id="aiApiKey" type="password" autocomplete="off" placeholder="' +
           (ai.configured ? "•••••••• (leave blank to keep current key)" : "Paste your AI provider key") + '">' +
         '<p class="field-hint">Sent once to your Worker and stored there as a secret. It is never displayed again.</p>' +
         '<div class="row mt"><button type="submit" class="btn btn-primary" id="aiSaveBtn">Save AI provider</button>' +
         '<button type="button" class="btn btn-ghost" id="aiTestBtn">Test connection</button></div></form>' +
         '<div id="aiAlert"></div></section>' +
+      '<section class="card"><h2>Media storage (Supabase)</h2>' +
+        '<p>' + (s.mediaStorage && s.mediaStorage.configured
+          ? '<span class="pill pill-ok">Configured</span>'
+          : '<span class="pill pill-warn">Not configured</span>') +
+        ' <span class="muted small">Bucket: ' + esc((s.mediaStorage && s.mediaStorage.bucket) || "aivora-media") +
+        ((s.mediaStorage && s.mediaStorage.bucketPublic) ? " (public)" : " (private, signed URLs)") + "</span></p>" +
+        '<p class="small muted">Generated images and your uploaded images/videos are stored in Supabase Storage. ' +
+        "The service-role key lives only as a Cloudflare Worker secret — it is never shown here or sent to this browser. " +
+        "See docs/SUPABASE_SETUP.md in the repository to connect it.</p></section>" +
       '<section class="card"><h2>Category rules</h2>' +
         '<p class="muted small">“Auto” categories may publish without approval. “Approval” categories always wait for you. ' +
         "Promotions, pricing and sensitive content should stay on Approval — the Worker enforces this even if a category is set to Auto.</p>" +
@@ -1422,7 +1634,7 @@
     $("#aiForm").addEventListener("submit", async function (e) {
       e.preventDefault();
       var btn = $("#aiSaveBtn"); busy(btn, true, "Saving…");
-      var body = { provider: $("#aiProvider").value.trim(), baseUrl: $("#aiBaseUrl").value.trim(), model: $("#aiModel").value.trim() };
+      var body = { provider: $("#aiProvider").value.trim(), baseUrl: $("#aiBaseUrl").value.trim(), model: $("#aiModel").value.trim(), imageModel: $("#aiImageModel").value.trim() };
       var key = $("#aiApiKey").value;
       if (key) body.apiKey = key;
       try {

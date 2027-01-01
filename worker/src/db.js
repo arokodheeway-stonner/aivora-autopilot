@@ -60,6 +60,11 @@ export function mapContent(row) {
     hashtags: parseJson(row.hashtags_json, []),
     imageUrl: row.image_url,
     videoUrl: row.video_url,
+    mediaId: row.media_id || null,
+    mediaRequirement: row.media_requirement || 'none',
+    mediaStatus: row.media_status || 'ready',
+    waitingForVideo: (row.media_requirement === 'video' && !row.video_url && !row.media_id)
+      || row.media_status === 'waiting_for_video',
     status: row.status,
     scheduledAt: row.scheduled_at,
     publishedAt: row.published_at,
@@ -102,7 +107,20 @@ export function mapMedia(row) {
     mediaType: row.media_type,
     sizeBytes: row.size_bytes,
     source: row.source,
+    storageProvider: row.storage_provider || 'url',
+    storageBucket: row.storage_bucket || null,
+    storagePath: row.storage_path || null,
+    uploadStatus: row.upload_status || 'ready',
+    generationStatus: row.generation_status || null,
+    generationPrompt: row.generation_prompt || null,
+    postId: row.post_id || null,
+    campaignId: row.campaign_id || null,
+    width: row.width ?? null,
+    height: row.height ?? null,
+    durationSeconds: row.duration_seconds ?? null,
+    error: row.error || null,
     createdAt: row.created_at,
+    updatedAt: row.updated_at || row.created_at,
   };
 }
 
