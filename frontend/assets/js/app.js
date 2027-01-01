@@ -492,7 +492,7 @@
       var published = countOf("published", "PUBLISHED");
       var failed = countOf("failed", "FAILED");
       var accounts = asArray(d.accounts);
-      var fb = accounts.filter(function (a) { return /facebook|fb/i.test(a.platform || ""); })[0] || { platform: "facebook", connected: false };
+      var fbList = accounts.filter(function (a) { return /facebook|fb/i.test(a.platform || ""); }); var fb = fbList.filter(function (a) { return a.connected; })[0] || fbList[0] || { platform: "facebook", connected: false };
       var ig = accounts.filter(function (a) { return /instagram|ig/i.test(a.platform || ""); })[0] || { platform: "instagram", connected: false };
       var paused = !!ap.paused, enabled = ap.enabled !== false;
       updateAutopilotPill(ap);
