@@ -6,13 +6,14 @@ import { ApiError } from '../http.js';
 
 export { encryptSecret as encryptToken, decryptSecret as decryptToken } from '../crypto.js';
 
+// Facebook Pages ONLY for now (owner decision 2027-01-01). Instagram
+// scopes are intentionally excluded; re-adding them requires the
+// Instagram use case on the Meta app first, or Meta returns
+// "Invalid Scopes".
 export const META_SCOPES = [
   'pages_show_list',
   'pages_read_engagement',
   'pages_manage_posts',
-  'instagram_basic',
-  'instagram_content_publish',
-  'instagram_manage_comments',
   'read_insights',
 ];
 
@@ -103,7 +104,7 @@ export async function exchangeForLongLivedToken(env, shortLivedToken) {
 export async function fetchPages(env, userToken) {
   const data = await graphRequest(env, '/me/accounts', {
     token: userToken,
-    params: { fields: 'id,name,access_token,instagram_business_account{id,username}', limit: 100 },
+    params: { fields: 'id,name,access_token', limit: 100 },
   });
   return data.data || [];
 }

@@ -31,7 +31,7 @@ import {
 } from './media/supabase.js';
 import {
   buildOAuthUrl, exchangeCodeForToken, exchangeForLongLivedToken, fetchComments,
-  fetchInstagramAccount, fetchPages, replyToComment, requireMetaConfig,
+  fetchPages, replyToComment, requireMetaConfig,
 } from './meta/meta.js';
 import { getAnalyticsSummary, syncAnalytics } from './analytics/analytics.js';
 
@@ -720,12 +720,7 @@ async function handleMetaOAuthCallback(request, env, url) {
         .bind(
           newId('acc'), String(page.id), String(page.id), page.name || null,
           await encryptSecret(env, pageToken), expiresAt,
-          JSON.stringify({
-            pendingSelection: true,
-            instagram: page.instagram_business_account
-              ? { id: String(page.instagram_business_account.id), username: page.instagram_business_account.username || null }
-              : null,
-          }),
+          JSON.stringify({ pendingSelection: true }),
           nowIso(),
         )
         .run();
@@ -767,34 +762,14 @@ async function handleMetaSelect(request, env) {
   await env.DB.prepare('UPDATE social_accounts SET is_connected = 1, updated_at = ? WHERE id = ?')
     .bind(nowIso(), page.id).run();
 
-  let instagram = null;
-  const ig = await fetchInstagramAccount(env, pageId, pageToken);
-  if (ig?.id) {
-    await env.DB
-      .prepare(
-        `INSERT INTO social_accounts
-           (id, platform, account_id, page_id, name, username, encrypted_token, token_expires_at, is_connected, updated_at)
-         VALUES (?, 'instagram', ?, ?, ?, ?, ?, ?, 1, ?)
-         ON CONFLICT(platform, account_id) DO UPDATE SET
-           page_id = excluded.page_id, username = excluded.username,
-           encrypted_token = excluded.encrypted_token, is_connected = 1, updated_at = excluded.updated_at`,
-      )
-      .bind(newId('acc'), String(ig.id), pageId, ig.username || null, ig.username || null, page.encrypted_token, page.token_expires_at, nowIso())
-      .run();
-    instagram = { accountId: String(ig.id), username: ig.username || null, connected: true };
-  } else {
-    await env.DB.prepare("UPDATE social_accounts SET is_connected = 0, updated_at = ? WHERE platform = 'instagram'")
-      .bind(nowIso()).run();
-  }
+  const instagram = null; // Facebook-only connection flow
   await logEvent(env.DB, {
     event: 'meta.account_selected',
-    message: `Facebook Page ${page.name || pageId} selected${instagram ? ` with Instagram @${instagram.username || instagram.accountId}` : ' (no Instagram business account linked)'}`,
+    message: `Facebook Page ${page.name || pageId} selected`,
   });
   await notify(env.DB, {
     type: 'account_connected', title: 'Meta account connected',
-    message: instagram
-      ? `Facebook Page "${page.name || pageId}" and Instagram @${instagram.username || instagram.accountId} are connected.`
-      : `Facebook Page "${page.name || pageId}" is connected. No Instagram business account was found linked to it.`,
+    message: `Facebook Page "${page.name || pageId}" is connected.`,
   });
   return json(request, env, {
     facebook: { pageId, name: page.name, connected: true },
