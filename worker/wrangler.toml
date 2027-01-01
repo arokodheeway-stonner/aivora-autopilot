@@ -13,6 +13,10 @@ crons = ["*/5 * * * *"]
 # Pages origin serving https://arokodheeway-stonner.github.io/aivora-autopilot/
 ALLOWED_ORIGIN = "https://arokodheeway-stonner.github.io"
 META_GRAPH_VERSION = "v21.0"
+# OAuth callback (public URL, not a secret). Must match the redirect URI
+# registered in the Meta app exactly. META_APP_ID / META_APP_SECRET are
+# Worker secrets only — never put them in this file.
+META_REDIRECT_URI = "https://aivora-autopilot.arokodheeway.workers.dev/api/meta/oauth/callback"
 # Supabase Storage (media only; backend stays Cloudflare Workers + D1).
 # SUPABASE_URL is the project URL (not a secret). The service-role key is
 # a Worker secret only: SUPABASE_SERVICE_ROLE_KEY (never commit it — see
@@ -37,6 +41,6 @@ migrations_dir = "../database/migrations"
 #   TOKEN_ENCRYPTION_KEY   base64-encoded 32-byte key for AES-GCM token/key encryption
 #   META_APP_ID            Meta app id
 #   META_APP_SECRET        Meta app secret
-#   META_REDIRECT_URI      e.g. https://aivora-autopilot.<account>.workers.dev/api/meta/oauth/callback
 #   AI_API_KEY             optional; alternative to storing the AI key (encrypted) in settings
-#   SUPABASE_SERVICE_ROLE_KEY  Supabase service-role key (media storage; NEVER in frontend/GitHub)
+#   SUPABASE_SECRET_KEY    Supabase sb_secret_ key (media storage; NEVER in frontend/GitHub)
+#   SUPABASE_SERVICE_ROLE_KEY  legacy fallback only
