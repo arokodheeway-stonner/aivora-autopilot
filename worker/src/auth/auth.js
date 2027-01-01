@@ -3,7 +3,8 @@
 
 import { bytesToBase64, base64ToBytes, randomToken, sha256Hex, timingSafeEqual } from '../crypto.js';
 
-export const PBKDF2_ITERATIONS = 120_000;
+// Cloudflare Workers WebCrypto caps PBKDF2 at 100,000 iterations.
+export const PBKDF2_ITERATIONS = 100_000;
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const MAX_LOGIN_FAILURES = 5;
 export const LOCKOUT_MS = 15 * 60 * 1000;
@@ -32,7 +33,7 @@ export async function verifyPassword(password, stored) {
   const parts = String(stored).split('$');
   if (parts.length !== 4 || parts[0] !== 'pbkdf2-sha256') return false;
   const iterations = Number(parts[1]);
-  if (!Number.isInteger(iterations) || iterations < 1 || iterations > 2_000_000) return false;
+  if (!Number.isInteger(iterations) || iterations < 1 || iterations > 100_000) return false;
   let salt;
   let expected;
   try {
