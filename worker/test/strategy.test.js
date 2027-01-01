@@ -50,7 +50,7 @@ async function makeEnv(overrides = {}) {
   return {
     DB: db,
     ALLOWED_ORIGIN: 'https://example.github.io',
-    AI_API_KEY: 'test-ai-key',
+    GROQ_API_KEY: 'test-ai-key',
     TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 5).toString('base64'),
     ...overrides,
   };
@@ -260,7 +260,7 @@ test('repetitive planned post is flagged needs_attention, not scheduled', async 
 
 test('planner refuses honestly when AI unconfigured; cron skips when paused/unconfigured', async () => {
   await saveKnowledge();
-  env = { ...env, AI_API_KEY: '' };
+  env = { ...env, GROQ_API_KEY: '' };
   const res = await call('POST', '/api/strategy/plan/generate', { days: 1 });
   assert.equal(res.status, 503);
   assert.equal((await res.json()).error, 'ai_not_configured');

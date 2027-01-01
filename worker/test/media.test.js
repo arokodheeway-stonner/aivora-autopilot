@@ -49,7 +49,8 @@ async function makeEnv(overrides = {}) {
     SUPABASE_URL: 'https://proj.supabase.co',
     SUPABASE_SERVICE_ROLE_KEY: 'service-role-test-key',
     SUPABASE_BUCKET: 'aivora-media',
-    AI_API_KEY: 'ai-test-key',
+    AI_API_KEY: 'ai-test-key', // image provider only
+    GROQ_API_KEY: 'groq-test-key',
     AI_IMAGE_MODEL: 'test-image-model',
     TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 3).toString('base64'),
     ...overrides,

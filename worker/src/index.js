@@ -238,14 +238,17 @@ function settingsView(row, aiConfig, env = {}) {
     autonomousEnabled: extra.autonomousEnabled === true,
     postingTimes: normalizePostingTimes(extra.postingTimes),
     ai: {
-      provider: aiConfig.provider,
+      // Text generation is Groq-only; key lives in the GROQ_API_KEY Worker
+      // secret and is never returned here — only presence + model.
+      provider: 'groq',
       baseUrl: aiConfig.baseUrl,
       model: aiConfig.model,
-      configured: Boolean(aiConfig.apiKey),
-      hasApiKey: Boolean(aiConfig.apiKey),
-      keySource: aiConfig.hasStoredKey ? 'settings' : aiConfig.hasSecretKey ? 'secret' : null,
+      configured: Boolean(aiConfig.groqConfigured),
+      hasApiKey: Boolean(aiConfig.groqConfigured),
+      keySource: aiConfig.groqConfigured ? 'secret' : null,
+      imageBaseUrl: aiConfig.imageBaseUrl || '',
       imageModel: aiConfig.imageModel || '',
-      imageConfigured: Boolean(aiConfig.apiKey && aiConfig.imageModel),
+      imageConfigured: Boolean(aiConfig.imageApiKey && aiConfig.imageBaseUrl && aiConfig.imageModel),
     },
   };
 }
@@ -369,7 +372,7 @@ async function handleDashboard(request, env) {
       timezone: owner?.timezone || 'Africa/Lagos',
     },
     accounts: (accounts || []).map(mapAccount),
-    aiConfigured: Boolean(aiConfig.apiKey),
+    aiConfigured: Boolean(aiConfig.groqConfigured),
     unreadNotifications: unread?.count || 0,
     upcoming: (upcoming || []).map(mapContent),
     recentPublished: (recentPublished || []).map(mapContent),
@@ -661,7 +664,7 @@ async function handleAiSettings(request, env) {
     if (body.apiKey === null || body.apiKey === '') encryptedKey = null;
     else encryptedKey = await encryptSecret(env, requireString(body, 'apiKey', { max: 500 }));
   }
-  const baseUrl = (optionalString(body, 'baseUrl', 500) ?? current?.base_url ?? 'https://api.openai.com/v1').replace(/\/+$/, '');
+  const baseUrl = (optionalString(body, 'baseUrl', 500) ?? current?.base_url ?? '').replace(/\/+$/, '');
   validateOptionalUrl(baseUrl, 'baseUrl');
   await env.DB
     .prepare(
@@ -669,9 +672,9 @@ async function handleAiSettings(request, env) {
          encrypted_api_key = ?, updated_at = ? WHERE id = 1`,
     )
     .bind(
-      optionalString(body, 'provider', 100) ?? current?.provider ?? 'openai-compatible',
+      optionalString(body, 'provider', 100) ?? current?.provider ?? 'image-provider',
       baseUrl,
-      optionalString(body, 'model', 200) ?? current?.model ?? 'gpt-4o-mini',
+      optionalString(body, 'model', 200) ?? current?.model ?? '',
       optionalString(body, 'imageModel', 200) ?? current?.image_model ?? '',
       encryptedKey,
       nowIso(),
@@ -1346,10 +1349,10 @@ function strategyDeps() {
     createContentItem,
     generatePlanText: generateStrategyPlanText,
     generateImageForPost,
-    aiConfigured: async (env) => Boolean((await getAiConfig(env)).apiKey),
+    aiConfigured: async (env) => Boolean((await getAiConfig(env)).groqConfigured),
     imageConfigured: async (env) => {
       const config = await getAiConfig(env);
-      return Boolean(config.apiKey && config.imageModel && isSupabaseConfigured(env));
+      return Boolean(config.imageApiKey && config.imageBaseUrl && config.imageModel && isSupabaseConfigured(env));
     },
   };
 }
@@ -1375,8 +1378,8 @@ async function handleStrategyPlan(request, env, url) {
   const aiConfig = await getAiConfig(env);
   return json(request, env, {
     ...overview,
-    aiConfigured: Boolean(aiConfig.apiKey),
-    imageConfigured: Boolean(aiConfig.apiKey && aiConfig.imageModel && isSupabaseConfigured(env)),
+    aiConfigured: Boolean(aiConfig.groqConfigured),
+    imageConfigured: Boolean(aiConfig.imageApiKey && aiConfig.imageBaseUrl && aiConfig.imageModel && isSupabaseConfigured(env)),
   });
 }
 

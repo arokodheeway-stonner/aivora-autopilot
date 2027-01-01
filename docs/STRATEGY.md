@@ -38,10 +38,15 @@ Page posts a day on its own. This is Facebook-only; Instagram is not used.
 
 ## Required configuration
 
-- **AI provider**: Settings → AI provider — base URL, model and API key
-  (stored encrypted on the Worker, or the `AI_API_KEY` secret). Without a
-  key, planning returns an honest `ai_not_configured` error.
-- **Image model** (optional): Settings → AI provider → image model, plus
+- **Groq (all text generation)**: add the `GROQ_API_KEY` Worker secret in
+  Cloudflare: Workers & Pages → `aivora-autopilot` → Settings → Variables
+  and Secrets → Add → type **Secret**, name `GROQ_API_KEY`, paste key,
+  Deploy. Model comes from the `GROQ_MODEL` Worker variable
+  (default `openai/gpt-oss-120b`, set in `worker/wrangler.toml`).
+  The key is never entered in the dashboard, frontend or GitHub.
+  Without it, planning returns an honest `ai_not_configured` error.
+- **Image model** (optional, separate provider — Groq has no image
+  generation): Settings → image provider base URL/key/model, plus
   Supabase Storage configured, for auto-generated branded images.
 - **Knowledge profile** filled in (AI Strategy page).
 - **Autonomous planning** switched on (Settings) for hands-free top-ups, or

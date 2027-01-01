@@ -26,7 +26,10 @@ SUPABASE_BUCKET = "aivora-media"
 # Keep "false" for a private bucket + signed URLs (recommended). Only set
 # "true" if you deliberately made the bucket public in Supabase.
 SUPABASE_BUCKET_PUBLIC = "false"
-# Optional image-generation model override (or set it in dashboard Settings).
+# Text generation: Groq. Model is non-sensitive; key is the GROQ_API_KEY
+# Worker secret only (never in this file).
+GROQ_MODEL = "openai/gpt-oss-120b"
+# Optional image-generation model override (separate image provider).
 AI_IMAGE_MODEL = ""
 
 [[d1_databases]]
@@ -41,6 +44,7 @@ migrations_dir = "../database/migrations"
 #   TOKEN_ENCRYPTION_KEY   base64-encoded 32-byte key for AES-GCM token/key encryption
 #   META_APP_ID            Meta app id
 #   META_APP_SECRET        Meta app secret
-#   AI_API_KEY             optional; alternative to storing the AI key (encrypted) in settings
+#   GROQ_API_KEY           Groq API key for ALL text generation (secret only)
+#   AI_API_KEY             legacy; image-provider key fallback only
 #   SUPABASE_SECRET_KEY    Supabase sb_secret_ key (media storage; NEVER in frontend/GitHub)
 #   SUPABASE_SERVICE_ROLE_KEY  legacy fallback only

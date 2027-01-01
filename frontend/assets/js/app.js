@@ -534,7 +534,7 @@
             : '<a class="btn btn-gold btn-sm" href="#/settings">Open Settings</a>') +
         "</div>" +
         '<p class="hero-meta">' +
-          (d.aiConfigured ? "AI provider configured" : "AI provider not configured") +
+          (d.aiConfigured ? "Groq AI configured" : "Groq AI not configured") +
           (typeof d.unreadNotifications === "number" && d.unreadNotifications > 0
             ? ' · <a href="#/notifications">' + esc(fmtNum(d.unreadNotifications)) + " unread notification" + (d.unreadNotifications === 1 ? "" : "s") + "</a>" : "") +
         "</p></section>" +
@@ -770,7 +770,7 @@
       } catch (e) {
         if (e.error === "ai_not_configured" || e.status === 503) {
           $("#createAlert").innerHTML = '<div class="alert alert-warn"><strong>AI is not configured yet.</strong> ' +
-            esc(errMsg(e)) + ' <a href="#/settings">Add your AI provider in Settings</a> — or write the caption yourself below; saving, approval and scheduling still work.</div>';
+            esc(errMsg(e)) + ' <a href="#/settings">Set up Groq (see Settings)</a> — or write the caption yourself below; saving, approval and scheduling still work.</div>';
         } else { $("#createAlert").innerHTML = '<div class="alert alert-error">' + esc(errMsg(e)) + "</div>"; }
       } finally { busy(btn, false); }
     }
@@ -1565,7 +1565,7 @@
         '<p class="field-hint">Scheduling and dashboard dates use this timezone. Default: Africa/Lagos.</p>' +
         '<p class="mt"><button type="button" class="btn btn-primary" id="saveGeneralBtn">Save autopilot settings</button></p></section>' +
       '<section class="card"><h2>Autonomous AI strategist</h2>' +
-        '<div class="switch-row"><div><strong>Autonomous planning</strong><p class="small muted">The AI studies your knowledge profile and recent posts, plans three connected Facebook posts a day, and schedules routine ones automatically. Promotions still need your approval. Needs an AI provider and a knowledge profile (AI Strategy).</p></div>' +
+        '<div class="switch-row"><div><strong>Autonomous planning</strong><p class="small muted">The AI studies your knowledge profile and recent posts, plans three connected Facebook posts a day, and schedules routine ones automatically. Promotions still need your approval. Needs Groq configured and a knowledge profile (AI Strategy).</p></div>' +
         '<label class="switch"><input type="checkbox" id="autonomousEnabled"' + (s.autonomousEnabled ? " checked" : "") + ' aria-label="Autonomous planning"><span></span></label></div>' +
         '<div class="grid grid-3">' +
         '<div><label for="timeMorning">Morning post</label><input id="timeMorning" type="time" value="' + esc((s.postingTimes && s.postingTimes.morning) || "08:00") + '"></div>' +
@@ -1573,21 +1573,21 @@
         '<div><label for="timeNight">Night post</label><input id="timeNight" type="time" value="' + esc((s.postingTimes && s.postingTimes.night) || "19:00") + '"></div></div>' +
         '<p class="field-hint">Times are ' + esc(state.timezone) + '. Morning introduces a topic, afternoon shows how to apply it, night gives an example or discussion.</p>' +
         '<p class="mt"><a class="btn btn-coral btn-sm" href="#/strategy">' + icon("sparkles") + ' Open AI Strategy</a></p></section>' +
-      '<section class="card"><h2>AI provider</h2>' +
+      '<section class="card"><h2>AI text generation (Groq)</h2>' +
         '<p>' + (ai.configured ? '<span class="pill pill-ok">Configured</span>' : '<span class="pill pill-warn">Not configured</span>') +
-        (ai.provider ? ' <span class="muted small">' + esc(ai.provider) + (ai.model ? " · " + esc(ai.model) : "") + "</span>" : "") + "</p>" +
-        '<form id="aiForm"><label for="aiProvider">Provider name</label><input id="aiProvider" placeholder="e.g. openai-compatible" value="' + esc(ai.provider || "") + '">' +
-        '<label for="aiBaseUrl">Base URL</label><input id="aiBaseUrl" type="url" placeholder="https://api.example.com/v1" value="' + esc(ai.baseUrl || "") + '">' +
-        '<label for="aiModel">Model</label><input id="aiModel" placeholder="Model name" value="' + esc(ai.model || "") + '">' +
-        '<label for="aiImageModel">Image model (for generated images)</label><input id="aiImageModel" placeholder="e.g. your provider image model" value="' + esc(ai.imageModel || "") + '">' +
+        ' <span class="muted small">Groq · ' + esc(ai.model || "") + '</span></p>' +
+        '<p class="small muted">All captions, strategy and planning use Groq. The API key lives only as the ' +
+        '<strong>GROQ_API_KEY</strong> secret in Cloudflare (Workers &amp; Pages → aivora-autopilot → Settings → ' +
+        'Variables and Secrets) — it is never entered or shown here. Model is set by the GROQ_MODEL Worker variable.</p>' +
+        '<p><button type="button" class="btn btn-ghost" id="aiTestBtn">Test Groq connection</button></p>' +
+        '<div id="aiAlert"></div>' +
+        '<h3>Image generation (separate, optional)</h3>' +
         '<p class="field-hint">' + (ai.imageConfigured ? "Image generation is configured." :
-          "Image generation needs an API key and an image model. Autopilot generates images only — never videos.") + "</p>" +
-        '<label for="aiApiKey">API key (write-only)</label><input id="aiApiKey" type="password" autocomplete="off" placeholder="' +
-          (ai.configured ? "•••••••• (leave blank to keep current key)" : "Paste your AI provider key") + '">' +
-        '<p class="field-hint">Sent once to your Worker and stored there as a secret. It is never displayed again.</p>' +
-        '<div class="row mt"><button type="submit" class="btn btn-primary" id="aiSaveBtn">Save AI provider</button>' +
-        '<button type="button" class="btn btn-ghost" id="aiTestBtn">Test connection</button></div></form>' +
-        '<div id="aiAlert"></div></section>' +
+          "Groq does not generate images. To auto-generate branded images, configure a separate image provider below. Autopilot generates images only — never videos.") + '</p>' +
+        '<form id="aiForm"><label for="aiBaseUrl">Image provider base URL</label><input id="aiBaseUrl" type="url" placeholder="https://api.example.com/v1" value="' + esc(ai.imageBaseUrl || "") + '">' +
+        '<label for="aiImageModel">Image model</label><input id="aiImageModel" placeholder="e.g. your provider image model" value="' + esc(ai.imageModel || "") + '">' +
+        '<label for="aiApiKey">Image provider API key (write-only)</label><input id="aiApiKey" type="password" autocomplete="off" placeholder="Paste image provider key (leave blank to keep current)">' +
+        '<div class="row mt"><button type="submit" class="btn btn-primary" id="aiSaveBtn">Save image provider</button></div></form></section>' +
       '<section class="card"><h2>Media storage (Supabase)</h2>' +
         '<p>' + (s.mediaStorage && s.mediaStorage.configured
           ? '<span class="pill pill-ok">Configured</span>'
@@ -1655,20 +1655,20 @@
     $("#aiForm").addEventListener("submit", async function (e) {
       e.preventDefault();
       var btn = $("#aiSaveBtn"); busy(btn, true, "Saving…");
-      var body = { provider: $("#aiProvider").value.trim(), baseUrl: $("#aiBaseUrl").value.trim(), model: $("#aiModel").value.trim(), imageModel: $("#aiImageModel").value.trim() };
+      var body = { baseUrl: $("#aiBaseUrl").value.trim(), imageModel: $("#aiImageModel").value.trim() };
       var key = $("#aiApiKey").value;
       if (key) body.apiKey = key;
       try {
         await API.post("/api/settings/ai", body);
         $("#aiApiKey").value = "";
-        toast("AI provider saved.", "ok"); viewSettings();
+        toast("Image provider saved.", "ok"); viewSettings();
       } catch (err) { $("#aiAlert").innerHTML = '<div class="alert alert-error">' + esc(errMsg(err)) + "</div>"; busy(btn, false); }
     });
     $("#aiTestBtn").addEventListener("click", async function () {
       var btn = this; busy(btn, true, "Testing…");
       try {
         var r = await API.post("/api/settings/ai/test", {});
-        $("#aiAlert").innerHTML = '<div class="alert alert-ok">AI provider connection works' +
+        $("#aiAlert").innerHTML = '<div class="alert alert-ok">Groq connection works' +
           (r.provider ? " (" + esc(r.provider) + (r.model ? " · " + esc(r.model) : "") + ")" : "") + ".</div>";
       } catch (e) {
         $("#aiAlert").innerHTML = '<div class="alert ' + (e.error === "ai_not_configured" || e.status === 503 ? "alert-warn" : "alert-error") + '">' +
@@ -1760,7 +1760,7 @@
           : '<span class="pill pill-warn">AI provider not configured</span>') + " " +
         (d.imageConfigured ? '<span class="pill pill-teal">Image generation ready</span>'
           : '<span class="pill pill-warn">Images: text-only until an image model is set</span>') + "</p>" +
-        (d.aiConfigured ? "" : '<p class="small muted">Add an AI provider key in <a href="#/settings">Settings</a> before generating a plan. Nothing is fabricated without it.</p>') +
+        (d.aiConfigured ? "" : '<p class="small muted">Add the GROQ_API_KEY secret in Cloudflare before generating a plan (see Settings). Nothing is fabricated without it.</p>') +
       "</section>" +
       '<section class="card"><h2>Opportunities spotted</h2>' +
         (opportunities.length

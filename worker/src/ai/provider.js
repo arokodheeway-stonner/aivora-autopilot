@@ -1,77 +1,125 @@
-// OpenAI-compatible AI provider. Configuration comes from ai_provider_config
-// (API key AES-GCM encrypted at rest) or the AI_API_KEY secret. When no key is
-// configured this module throws ai_not_configured (503) — it never fabricates
-// generated content.
+// Text generation: Groq ONLY (official OpenAI-compatible endpoint).
+// Key exclusively from the GROQ_API_KEY Worker secret; model from the
+// GROQ_MODEL Worker variable (default below). The key is never returned
+// to the frontend, logged, stored in the DB, or included in errors.
+// Image generation is a SEPARATE integration (Groq has no image models):
+// it keeps its existing provider config (Settings-stored key / legacy
+// AI_API_KEY secret + image model) and is clearly separated below.
 
 import { decryptSecret } from '../crypto.js';
 import { ApiError } from '../http.js';
+
+export const GROQ_BASE_URL = 'https://api.groq.com/openai/v1';
+export const GROQ_DEFAULT_MODEL = 'openai/gpt-oss-120b';
+const GROQ_TIMEOUT_MS = 30_000;
 
 export async function getAiConfig(env) {
   const row = env.DB
     ? await env.DB.prepare('SELECT * FROM ai_provider_config WHERE id = 1').first()
     : null;
-  let apiKey = null;
+  // Image-provider key only (separate integration, unchanged behaviour).
+  let imageApiKey = null;
   if (row?.encrypted_api_key) {
-    apiKey = await decryptSecret(env, row.encrypted_api_key);
+    try { imageApiKey = await decryptSecret(env, row.encrypted_api_key); } catch { imageApiKey = null; }
   } else if (env.AI_API_KEY) {
-    apiKey = env.AI_API_KEY;
+    imageApiKey = env.AI_API_KEY;
   }
+  const groqApiKey = env.GROQ_API_KEY || null;
   return {
-    provider: row?.provider || 'openai-compatible',
-    baseUrl: (row?.base_url || 'https://api.openai.com/v1').replace(/\/+$/, ''),
-    model: row?.model || 'gpt-4o-mini',
-    imageModel: env.AI_IMAGE_MODEL || row?.image_model || '',
+    provider: 'groq',
+    baseUrl: GROQ_BASE_URL,
+    model: String(env.GROQ_MODEL || '').trim() || GROQ_DEFAULT_MODEL,
+    groqConfigured: Boolean(groqApiKey),
+    apiKey: groqApiKey, // internal only — never serialised (see settingsView)
     temperature: row?.temperature ?? 0.7,
     maxTokens: row?.max_tokens ?? 1200,
-    apiKey,
+    // Separate image integration:
+    imageBaseUrl: (row?.base_url || '').replace(/\/+$/, ''),
+    imageModel: env.AI_IMAGE_MODEL || row?.image_model || '',
+    imageApiKey,
     hasStoredKey: Boolean(row?.encrypted_api_key),
-    hasSecretKey: Boolean(env.AI_API_KEY),
+    hasSecretKey: Boolean(env.GROQ_API_KEY),
   };
 }
 
 function requireConfigured(config) {
-  if (!config.apiKey) {
+  if (!config.groqConfigured) {
     throw new ApiError(
       503,
       'ai_not_configured',
-      'AI provider is not configured. Add an API key in Settings or set the AI_API_KEY secret.',
+      'Groq is not configured. Add the GROQ_API_KEY Worker secret in Cloudflare (Workers & Pages > aivora-autopilot > Settings > Variables and Secrets).',
     );
   }
-  if (!config.baseUrl || !config.model) {
-    throw new ApiError(503, 'ai_not_configured', 'AI provider base URL and model must be configured.');
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function groqFetch(config, path, init = {}) {
+  let lastError = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), GROQ_TIMEOUT_MS);
+    let response;
+    try {
+      response = await fetch(`${GROQ_BASE_URL}${path}`, {
+        ...init,
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${config.apiKey}`,
+          ...(init.headers || {}),
+        },
+      });
+    } catch (err) {
+      clearTimeout(timer);
+      if (err.name === 'AbortError') {
+        throw new ApiError(504, 'ai_timeout', 'Groq request timed out. Please try again.');
+      }
+      lastError = new ApiError(502, 'ai_provider_unreachable', 'Could not reach Groq. Please try again.');
+      if (attempt === 0) { await sleep(1000); continue; }
+      throw lastError;
+    }
+    clearTimeout(timer);
+    if (response.ok) return response;
+    // Error bodies are never echoed (could contain sensitive detail);
+    // status only.
+    if (response.status === 429 || response.status >= 500) {
+      if (attempt === 0) {
+        const retryAfter = Number(response.headers.get('retry-after'));
+        const waitMs = Number.isFinite(retryAfter) && retryAfter > 0
+          ? Math.min(retryAfter * 1000, 5000)
+          : 1500;
+        await sleep(waitMs);
+        continue;
+      }
+      if (response.status === 429) {
+        throw new ApiError(429, 'ai_rate_limited',
+          'Groq rate limit reached. Wait a moment and try again; nothing was published.');
+      }
+    }
+    throw new ApiError(502, 'ai_provider_error',
+      `Groq request failed (HTTP ${response.status}). Check GROQ_MODEL and the GROQ_API_KEY secret.`);
   }
+  throw lastError || new ApiError(502, 'ai_provider_error', 'Groq request failed.');
 }
 
 async function chatCompletion(env, messages, { jsonMode = false, maxTokens } = {}) {
   const config = await getAiConfig(env);
   requireConfigured(config);
-  let response;
-  try {
-    response = await fetch(`${config.baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${config.apiKey}`,
-      },
-      body: JSON.stringify({
-        model: config.model,
-        messages,
-        temperature: config.temperature,
-        max_tokens: maxTokens || config.maxTokens,
-        ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
-      }),
-    });
-  } catch (err) {
-    throw new ApiError(502, 'ai_provider_unreachable', `AI provider request failed: ${err.message}`);
-  }
+  const response = await groqFetch(config, '/chat/completions', {
+    method: 'POST',
+    body: JSON.stringify({
+      model: config.model,
+      messages,
+      temperature: config.temperature,
+      max_tokens: maxTokens || config.maxTokens,
+      ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
+    }),
+  });
   const data = await response.json().catch(() => null);
-  if (!response.ok) {
-    const detail = data?.error?.message || `HTTP ${response.status}`;
-    throw new ApiError(502, 'ai_provider_error', `AI provider error: ${detail}`);
-  }
   const content = data?.choices?.[0]?.message?.content;
   if (typeof content !== 'string' || !content.trim()) {
-    throw new ApiError(502, 'ai_provider_error', 'AI provider returned no content');
+    throw new ApiError(502, 'ai_provider_error', 'Groq returned no content; nothing was saved or published.');
   }
   return { content, model: config.model };
 }
@@ -79,19 +127,8 @@ async function chatCompletion(env, messages, { jsonMode = false, maxTokens } = {
 export async function testAiConnection(env) {
   const config = await getAiConfig(env);
   requireConfigured(config);
-  let response;
-  try {
-    response = await fetch(`${config.baseUrl}/models`, {
-      headers: { Authorization: `Bearer ${config.apiKey}` },
-    });
-  } catch (err) {
-    throw new ApiError(502, 'ai_provider_unreachable', `AI provider request failed: ${err.message}`);
-  }
-  if (!response.ok) {
-    const data = await response.json().catch(() => null);
-    throw new ApiError(502, 'ai_provider_error', `AI provider error: ${data?.error?.message || `HTTP ${response.status}`}`);
-  }
-  return { ok: true, provider: config.provider, baseUrl: config.baseUrl, model: config.model };
+  await groqFetch(config, '/models', { method: 'GET' });
+  return { ok: true, provider: 'groq', baseUrl: GROQ_BASE_URL, model: config.model };
 }
 
 function parseGeneratedJson(content) {
@@ -242,21 +279,21 @@ export const BRAND_IMAGE_STYLE = [
  */
 export async function generateImage(env, { prompt, size = '1024x1024' } = {}) {
   const config = await getAiConfig(env);
-  if (!config.apiKey) {
+  if (!config.imageApiKey || !config.imageBaseUrl) {
     throw new ApiError(503, 'ai_not_configured',
-      'AI provider is not configured. Add an API key in Settings or set the AI_API_KEY secret before generating images.');
+      'Image generation is not configured. Groq does not generate images; configure a separate image provider (base URL + key) in Settings.');
   }
   if (!config.imageModel) {
     throw new ApiError(503, 'ai_image_model_not_configured',
-      'No image model is configured. Set an image model in Settings (AI provider) or the AI_IMAGE_MODEL Worker variable.');
+      'No image model is configured. Set an image model in Settings (image provider) or the AI_IMAGE_MODEL Worker variable.');
   }
   const cleanPrompt = String(prompt || '').trim();
   if (!cleanPrompt) throw new ApiError(400, 'validation_error', 'prompt is required');
   let response;
   try {
-    response = await fetch(`${config.baseUrl}/images/generations`, {
+    response = await fetch(`${config.imageBaseUrl}/images/generations`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.imageApiKey}` },
       body: JSON.stringify({
         model: config.imageModel,
         prompt: `${BRAND_IMAGE_STYLE}\n\nImage brief: ${cleanPrompt}`,
