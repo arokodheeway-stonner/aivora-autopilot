@@ -419,72 +419,144 @@
       '<a class="btn btn-primary btn-sm" href="#/accounts">Connect</a></div>';
   }
   async function viewDashboard() {
-    appEl.innerHTML = pageHead("Home", "Dashboard", "") + loading("Loading your dashboard…");
+    appEl.innerHTML = pageHead("Home", "Dashboard", "") +
+      '<div class="skeleton-wrap" aria-hidden="true"><div class="skeleton skeleton-hero"></div>' +
+      '<div class="grid grid-2"><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div></div></div>' +
+      '<p class="muted small" role="status">Loading your dashboard…</p>';
     try {
-      var d = await API.get("/api/dashboard");
+      var results = await Promise.all([
+        API.get("/api/dashboard"),
+        API.get("/api/content?status=PENDING_APPROVAL&limit=3").catch(function () { return null; }),
+        API.get("/api/analytics/summary?days=7&live=0").catch(function () { return null; })
+      ]);
+      var d = results[0] || {};
+      var pendingPreview = results[1] ? asArray(results[1].items || results[1].content || results[1]) : [];
+      var analytics = results[2];
       var ap = d.autopilot || {};
       var counts = d.counts || {};
+      function countOf(top, key) {
+        if (typeof d[top] === "number") return d[top];
+        if (typeof counts[key] === "number") return counts[key];
+        return null;
+      }
+      var pending = countOf("pendingApprovals", "PENDING_APPROVAL");
+      var scheduled = countOf("scheduled", "SCHEDULED");
+      var published = countOf("published", "PUBLISHED");
+      var failed = countOf("failed", "FAILED");
       var accounts = asArray(d.accounts);
       var fb = accounts.filter(function (a) { return /facebook|fb/i.test(a.platform || ""); })[0] || { platform: "facebook", connected: false };
       var ig = accounts.filter(function (a) { return /instagram|ig/i.test(a.platform || ""); })[0] || { platform: "instagram", connected: false };
       var paused = !!ap.paused, enabled = ap.enabled !== false;
       updateAutopilotPill(ap);
-      if (typeof counts.pendingApproval === "number") { state.pendingApprovals = counts.pendingApproval; updateApprovalsBadge(); }
-      function stat(label, value, href) {
-        var n = fmtNum(value);
-        return '<a class="card" href="' + href + '" style="color:inherit"><p class="stat-label">' + esc(label) + '</p>' +
-          '<p class="stat-num">' + (n === null ? "—" : esc(n)) + "</p>" +
-          (n === null ? '<p class="small muted">Unavailable</p>' : "") + "</a>";
-      }
-      var recent = asArray(d.recentActivity);
+      if (typeof pending === "number") { state.pendingApprovals = pending; updateApprovalsBadge(); }
       var upcoming = asArray(d.upcoming);
+      var recentPublished = asArray(d.recentPublished);
+      function num(v) { var n = fmtNum(v); return n === null ? "—" : esc(n); }
+      function sectionHead(iconName, title, href, linkLabel) {
+        return '<div class="row-between"><h2 class="section-title">' + icon(iconName) + " " + esc(title) + "</h2>" +
+          (href ? '<a class="small section-link" href="' + href + '">' + esc(linkLabel || "View all") + "</a>" : "") + "</div>";
+      }
+      /* Engagement: real snapshot totals only (live=0, no Meta call from dashboard). */
+      var engHtml;
+      var totals = analytics && analytics.platforms ? analytics.platforms : null;
+      var fbT = totals && totals.facebook ? totals.facebook.totals || {} : {};
+      var igT = totals && totals.instagram ? totals.instagram.totals || {} : {};
+      if (fmtNum(fbT.engagement) !== null || fmtNum(igT.engagement) !== null ||
+          fmtNum(fbT.reach) !== null || fmtNum(igT.reach) !== null) {
+        engHtml = '<div class="mini-stats">' +
+          '<div><p class="stat-label">FB engagement · 7d</p><p class="stat-num-sm">' + num(fbT.engagement) + "</p></div>" +
+          '<div><p class="stat-label">IG engagement · 7d</p><p class="stat-num-sm">' + num(igT.engagement) + "</p></div>" +
+          '<div><p class="stat-label">FB reach · 7d</p><p class="stat-num-sm">' + num(fbT.reach) + "</p></div>" +
+          '<div><p class="stat-label">IG reach · 7d</p><p class="stat-num-sm">' + num(igT.reach) + "</p></div></div>" +
+          '<p class="field-hint">From stored Meta snapshots. “—” means Meta did not provide it.</p>';
+      } else {
+        engHtml = '<p><span class="pill pill-warn">Unavailable</span></p>' +
+          '<p class="small muted">No engagement data yet. Connect Facebook/Instagram and run an analytics sync — numbers are never estimated.</p>';
+      }
+      /* Recent activity derived only from real payload items. */
+      var activity = recentPublished.map(function (i) {
+          return { label: "Published", item: i, at: i.publishedAt || i.updatedAt || i.createdAt };
+        }).concat(upcoming.map(function (i) {
+          return { label: i.status === "APPROVED" ? "Approved, awaiting publish" : "Scheduled", item: i, at: i.scheduledAt || i.createdAt };
+        })).sort(function (a, b) { return String(b.at || "").localeCompare(String(a.at || "")); }).slice(0, 5);
       appEl.innerHTML =
-        '<section class="hero mb"><p class="eyebrow">AIVORA AUTOPILOT</p>' +
+        '<div class="grid grid-2 mb dash-top">' +
+        '<section class="hero"><p class="eyebrow">AIVORA AUTOPILOT</p>' +
         "<h1>Welcome" + (API.username() ? ", " + esc(API.username()) : "") + "</h1>" +
         "<p>" + (!enabled ? "Autopilot is switched off. Turn it on in Settings when you are ready."
           : paused ? "Autopilot is paused — nothing will publish automatically until you resume."
-          : "Autopilot is on. Routine educational posts can publish automatically; promotions, pricing and sensitive content will always wait for your approval.") + "</p>" +
+          : "Autopilot is on.") + "</p>" +
+        '<p class="hero-rule">Routine educational posts may auto-publish; promotions, pricing and sensitive content always wait for your approval.</p>' +
         '<div class="row mt"><span class="pill ' + (!enabled ? "pill-bad" : paused ? "pill-warn" : "pill-ok") + '">' +
           (!enabled ? "Autopilot: Off" : paused ? "Autopilot: Paused" : "Autopilot: On") + "</span>" +
-          '<button type="button" class="btn btn-gold btn-sm" id="pauseResumeBtn">' + (paused ? "Resume autopilot" : "Pause autopilot") + "</button></div></section>" +
-        '<div class="grid grid-4 mb">' +
-          stat("Published today", counts.publishedToday, "#/content") +
-          stat("Pending approval", counts.pendingApproval, "#/approvals") +
-          stat("Scheduled", counts.scheduled, "#/calendar") +
-          stat("Failed", counts.failed, "#/content") +
+          (enabled
+            ? '<button type="button" class="btn btn-gold btn-sm" id="pauseResumeBtn">' + (paused ? "Resume autopilot" : "Pause autopilot") + "</button>"
+            : '<a class="btn btn-gold btn-sm" href="#/settings">Open Settings</a>') +
         "</div>" +
-        '<div class="grid grid-2 mb"><section class="card"><h2>Connected accounts</h2>' + accountPill(fb) + accountPill(ig) +
-          '<p class="mt"><a class="btn btn-ghost btn-sm" href="#/accounts">Manage accounts</a></p></section>' +
-        '<section class="card"><h2>Quick actions</h2><div class="row">' +
+        '<p class="hero-meta">' +
+          (d.aiConfigured ? "AI provider configured" : "AI provider not configured") +
+          (typeof d.unreadNotifications === "number" && d.unreadNotifications > 0
+            ? ' · <a href="#/notifications">' + esc(fmtNum(d.unreadNotifications)) + " unread notification" + (d.unreadNotifications === 1 ? "" : "s") + "</a>" : "") +
+        "</p></section>" +
+        '<section class="card approvals-card' + (pending > 0 ? " approvals-hot" : "") + '">' +
+          sectionHead("check", "Pending approvals", "#/approvals", "Review") +
+          '<p class="stat-num">' + num(pending) + "</p>" +
+          (pending > 0
+            ? '<p class="small muted">Waiting for your decision — nothing here publishes without you.</p>' +
+              (pendingPreview.length
+                ? '<ul class="preview-list">' + pendingPreview.map(function (i) {
+                    return "<li>" + esc(i.title || i.topic || "Untitled post") +
+                      ' <span class="muted small">· ' + esc(platformLabel(i.platforms)) + "</span></li>";
+                  }).join("") + "</ul>"
+                : "") +
+              '<p class="mt"><a class="btn btn-primary" href="#/approvals">' + icon("check") + " Review approvals</a></p>"
+            : '<p class="small muted">All clear. Promotions, pricing and sensitive posts will appear here for your approval.</p>') +
+        "</section></div>" +
+        (failed > 0
+          ? '<div class="alert alert-error mb">' + icon("alert") + " <strong>" + esc(fmtNum(failed)) +
+            " failed publication" + (failed === 1 ? "" : "s") + '.</strong> <a href="#/content">Open Content to inspect and retry.</a></div>'
+          : "") +
+        '<section class="card quick-actions mb"><h2 class="section-title">' + icon("sparkles") + ' Quick actions</h2><div class="row">' +
           '<a class="btn btn-primary" href="#/create">' + icon("sparkles") + ' Create content</a>' +
           '<a class="btn btn-coral" href="#/assistant">' + icon("assistant") + ' AI Assistant</a>' +
           '<a class="btn btn-ghost" href="#/calendar">' + icon("calendar") + ' Calendar</a>' +
           '<a class="btn btn-ghost" href="#/approvals">' + icon("check") + ' Approvals</a>' +
           '<a class="btn btn-ghost" href="#/analytics">' + icon("chart") + ' Analytics</a>' +
-          '<button type="button" class="btn btn-gold" id="pauseBtn2">' + (paused ? "Resume" : "Pause") + "</button>" +
-        '</div><p class="small muted mt">Total published (all time): ' +
-          (fmtNum(counts.totalPublished) === null ? "unavailable" : esc(fmtNum(counts.totalPublished))) + "</p></section></div>" +
-        '<div class="grid grid-2"><section><h2>Upcoming</h2><div class="list">' +
-          (upcoming.length ? upcoming.map(function (i) { return contentCard(i, { actions: false }); }).join("")
-            : emptyState("calendar", "Nothing scheduled", "Scheduled posts will appear here.", '<p class="mt"><a class="btn btn-primary btn-sm" href="#/create">Create content</a></p>')) +
-        '</div></section><section><h2>Recent activity</h2><div class="list">' +
-          (recent.length ? recent.map(function (r) {
-              if (r && (r.caption !== undefined || r.status !== undefined)) return contentCard(r, { actions: false });
-              return '<article class="card"><p>' + esc(r.message || r.title || r.type || "Activity") + '</p><p class="small muted">' + esc(fmtDate(r.createdAt || r.at)) + "</p></article>";
-            }).join("")
-            : emptyState("comments", "No activity yet", "Publishing and approval activity will appear here once Autopilot starts working.")) +
-        "</div></section></div>";
-      function togglePause() {
-        return async function () {
-          var btn = this; busy(btn, true);
+        "</div></section>" +
+        '<div class="grid grid-2 mb">' +
+        '<section>' + sectionHead("calendar", "Scheduled posts (" + num(scheduled) + ")", "#/calendar") +
+          '<div class="list">' +
+          (upcoming.length ? upcoming.slice(0, 5).map(function (i) { return contentCard(i, { actions: false }); }).join("")
+            : emptyState("calendar", "Nothing scheduled", "Scheduled and approved posts will appear here.", '<p class="mt"><a class="btn btn-primary btn-sm" href="#/create">Create content</a></p>')) +
+          "</div></section>" +
+        '<section>' + sectionHead("content", "Published posts (" + num(published) + " total)", "#/content") +
+          '<div class="list">' +
+          (recentPublished.length ? recentPublished.slice(0, 3).map(function (i) { return contentCard(i, { actions: false }); }).join("")
+            : emptyState("content", "Nothing published yet", "Published posts will appear here once Autopilot or you publish the first one.")) +
+          "</div></section></div>" +
+        '<div class="grid grid-3 dash-bottom">' +
+        '<section class="card">' + sectionHead("accounts", "Connected accounts", "#/accounts", "Manage") +
+          accountPill(fb) + accountPill(ig) + "</section>" +
+        '<section class="card">' + sectionHead("chart", "Engagement", "#/analytics", "Analytics") + engHtml + "</section>" +
+        '<section class="card">' + sectionHead("bell", "Recent activity", "#/notifications", "Notifications") +
+          (activity.length
+            ? '<ul class="activity-list">' + activity.map(function (a) {
+                return "<li><strong>" + esc(a.label) + "</strong> · " +
+                  esc(a.item.title || a.item.topic || "Untitled post") +
+                  '<br><span class="small muted">' + esc(platformLabel(a.item.platforms)) + " · " + esc(fmtDate(a.at)) + "</span></li>";
+              }).join("") + "</ul>"
+            : '<p class="small muted">No publishing activity yet. Scheduled and published posts will show here.</p>') +
+        "</section></div>";
+      var pauseBtn = $("#pauseResumeBtn");
+      if (pauseBtn) {
+        pauseBtn.addEventListener("click", async function () {
+          busy(pauseBtn, true);
           try {
             await API.post(paused ? "/api/autopilot/resume" : "/api/autopilot/pause", {});
             toast(paused ? "Autopilot resumed." : "Autopilot paused.", "ok"); render();
-          } catch (e) { toast(errMsg(e), "error"); busy(btn, false); }
-        };
+          } catch (e) { toast(errMsg(e), "error"); busy(pauseBtn, false); }
+        });
       }
-      $("#pauseResumeBtn").addEventListener("click", togglePause());
-      $("#pauseBtn2").addEventListener("click", togglePause());
     } catch (e) { pillForError(e); appEl.innerHTML = pageHead("Home", "Dashboard", "") + errorState(e, "dashboard"); bindRetry(appEl); }
   }
   function setAutopilotPill(stateName) {
@@ -1245,6 +1317,8 @@
         '<label for="currentPassword">Current password</label><input id="currentPassword" type="password" autocomplete="current-password" required>' +
         '<label for="newPassword">New password</label><input id="newPassword" type="password" autocomplete="new-password" minlength="8" required>' +
         '<p class="mt"><button type="submit" class="btn btn-coral" id="passwordBtn">Change password</button></p></form></section>' +
+      '<section class="card"><h2>About / how Autopilot decides</h2>' +
+        '<p class="small">AIVORA AUTOPILOT is your private owner dashboard. Routine educational posts may auto-publish; promotions, pricing and sensitive content always need your approval. That hybrid rule is enforced by the Worker and is never bypassed. Statistics come only from your database and official Meta responses — unavailable numbers are labelled, never invented.</p></section>' +
       '<section class="card"><h2>Session</h2><p class="muted">Logged in as <strong>' + esc(API.username() || "owner") + "</strong>.</p>" +
         '<p class="mt"><button type="button" class="btn btn-ghost" id="logoutBtnSettings">Log out</button></p></section>' +
       "</div>";
