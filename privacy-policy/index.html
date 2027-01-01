@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Policy — AIVORA AUTOPILOT</title>
+<meta name="description" content="Privacy policy for AIVORA AUTOPILOT, a private social media management tool operated by its owner.">
+<link rel="icon" href="../frontend/assets/images/favicon.png">
+<style>
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#FFF8F0;color:#49364A;line-height:1.65}
+  main{max-width:760px;margin:0 auto;padding:32px 20px 64px}
+  h1{font-size:1.9rem;margin:.2em 0} h2{font-size:1.25rem;margin-top:1.8em;color:#0B6B74}
+  .card{background:rgba(255,255,255,.75);border:1px solid rgba(73,54,74,.12);border-radius:18px;padding:24px}
+  a{color:#0B6B74} .muted{color:#6d5a6e;font-size:.95rem}
+  img.logo{width:72px;height:auto}
+</style>
+</head>
+<body>
+<main>
+  <img class="logo" src="../frontend/assets/images/aivora-icon.png" alt="AIVORA logo">
+  <h1>Privacy Policy</h1>
+  <p class="muted">AIVORA AUTOPILOT · Last updated: 1 January 2027</p>
+  <div class="card">
+  <p>AIVORA AUTOPILOT is a private social media management tool operated by its owner for the owner's own Facebook Page and Instagram Professional account. It is not a public service and does not offer public registration. This policy describes what data the application handles and why.</p>
+
+  <h2>Facebook and Instagram connections</h2>
+  <p>When the owner connects Meta accounts, the application uses Meta's official OAuth login. The owner signs in on Meta's own pages; this application never receives or stores the owner's Facebook or Instagram password. Depending on the permissions the owner grants, the application can list the owner's Facebook Pages, identify the Instagram Professional account linked to a Page, publish content the owner has created or approved, read engagement and insights for the owner's own accounts, and read and reply to comments on the owner's own content.</p>
+  <p>The permissions requested are: <code>pages_show_list</code>, <code>pages_read_engagement</code>, <code>pages_manage_posts</code>, <code>instagram_basic</code>, <code>instagram_content_publish</code>, <code>instagram_manage_comments</code> and <code>read_insights</code>. They are used only for the purposes described above, on accounts the owner administers.</p>
+
+  <h2>Access tokens</h2>
+  <p>Meta access tokens obtained through OAuth are encrypted before storage (AES-GCM) and are kept only in the application's backend database. Tokens are never exposed in the public website code, never sold, and never shared with third parties other than Meta's own APIs when making authorised requests. The owner can disconnect accounts at any time, and can also revoke the application's access from their Facebook settings.</p>
+
+  <h2>Content and media</h2>
+  <p>Content the owner creates in the dashboard — captions, hashtags, schedules, uploaded images and videos, and AI-generated images — is stored so it can be reviewed, approved, scheduled and published. Videos are always supplied by the owner; the application does not generate videos. Promotional, pricing and sensitive content requires the owner's explicit approval before publishing.</p>
+  <p>Media files are stored in a private Supabase Storage bucket. Files are not publicly listed; the dashboard and Meta receive time-limited signed URLs when a file needs to be previewed or fetched for publishing.</p>
+
+  <h2>Backend services</h2>
+  <p>The application backend runs on Cloudflare Workers with a Cloudflare D1 database, which stores account connection records (with encrypted tokens), content, schedules, media metadata, analytics snapshots from Meta, comments, notifications and settings. The public website is hosted on GitHub Pages and contains no secrets. Where the owner configures an AI provider, content-generation requests are sent to that provider to produce drafts or images; no AI provider is used unless the owner configures one.</p>
+
+  <h2>Owner account</h2>
+  <p>The single owner account's password is stored only as a salted PBKDF2 hash. Session tokens are stored only as hashes. Login attempts are rate-limited with lockout after repeated failures.</p>
+
+  <h2>Data retention and deletion</h2>
+  <p>Data is retained while the owner uses the application, so scheduled and published content history remains available. The owner can delete media and content from the dashboard, disconnect Meta accounts, and request deletion of stored data by contacting the owner contact below. Deleting a media item removes its stored file; disconnecting an account removes its stored connection credentials. Published posts on Facebook or Instagram remain on those platforms until deleted there.</p>
+
+  <h2>Third-party services</h2>
+  <p>The application relies on Meta (Facebook/Instagram Graph API), Cloudflare (Workers and D1), Supabase (private media storage), GitHub Pages (website hosting), and optionally an AI provider chosen and configured by the owner. Each service processes data under its own terms and privacy policy. This application does not sell personal data and does not use advertising trackers.</p>
+
+  <h2>Contact</h2>
+  <p>For privacy questions or data-deletion requests, contact the app owner at: <strong>[CONTACT EMAIL TO BE ADDED BY OWNER]</strong>.</p>
+  </div>
+  <p class="muted"><a href="../">← Back to AIVORA AUTOPILOT</a></p>
+</main>
+</body>
+</html>
