@@ -680,8 +680,11 @@
       '</select><p class="field-hint">Autopilot generates <strong>images only</strong> — never videos. ' +
       'Choose VIDEO REQUIRED and you will be notified to upload your own video; the post cannot publish without it.</p>' +
       '<div id="videoRequiredNote"></div>' +
+      '<div id="selectedMediaPanel"></div>' +
+      '<div class="row mt"><button type="button" class="btn btn-primary" id="chooseMediaBtn">' + icon("media") + ' Choose from Media Library</button></div>' +
+      '<p class="field-hint">Pick an existing uploaded or generated image — or your own uploaded video for a VIDEO REQUIRED post. Autopilot never generates videos.</p>' +
       '<div class="grid grid-2"><div><label for="imageUrl">Image URL (optional)</label><input id="imageUrl" type="url" placeholder="https://…" value="' + esc(item.imageUrl || "") + '">' +
-      '<p class="field-hint">Or generate a branded image below, or pick from the <a href="#/media">Media library</a>.</p><div id="imgPreview"></div>' +
+      '<p class="field-hint">Or generate a branded image below, or use Choose from Media Library above.</p><div id="imgPreview"></div>' +
       '<label for="imagePrompt">Generate image with AI</label><input id="imagePrompt" placeholder="e.g. Beginner creator designing a consistent AI character">' +
       '<p class="mt"><button type="button" class="btn btn-coral" id="genImageBtn">' + icon("sparkles") + ' Generate image</button></p>' +
       '<div id="genImageAlert"></div></div>' +
@@ -755,6 +758,122 @@
       $("#imgPreview").innerHTML = url ? '<img src="' + esc(url) + '" alt="Image preview" style="width:100%;max-height:220px;object-fit:cover;border-radius:14px;margin-top:.6rem">' : "";
     }
     $("#imageUrl").addEventListener("input", showImagePreview); showImagePreview();
+    var attachedMedia = null;
+    function renderSelectedMedia() {
+      var panel = $("#selectedMediaPanel");
+      if (!attachedMediaId) { panel.innerHTML = ""; return; }
+      var m = attachedMedia || {};
+      var url = safeUrl(m.previewUrl || m.url || (m.mediaType === "video" ? $("#videoUrl").value : $("#imageUrl").value));
+      panel.innerHTML = '<section class="selected-media" aria-label="Selected media">' +
+        (url && m.mediaType === "video"
+          ? '<video src="' + esc(url) + '" controls preload="metadata" playsinline></video>'
+          : url ? '<img src="' + esc(url) + '" alt="' + esc(m.filename || "Selected image") + '">'
+          : '<div class="thumb-placeholder">' + icon(m.mediaType === "video" ? "video" : "media") + "</div>") +
+        '<div class="selected-media-meta"><strong>' + esc(m.filename || "Attached media") + "</strong>" +
+        '<p class="small muted">' + esc(m.mediaType || "image") + " · from your Media Library · attached to this post</p>" +
+        '<div class="row mt"><button type="button" class="btn btn-ghost btn-sm" id="replaceMediaBtn">Replace</button>' +
+        '<button type="button" class="btn btn-danger btn-sm" id="removeMediaBtn">Remove</button></div></div></section>';
+      $("#replaceMediaBtn").addEventListener("click", openMediaPicker);
+      $("#removeMediaBtn").addEventListener("click", function () {
+        attachedMediaId = null; attachedMedia = null;
+        renderSelectedMedia(); showVideoNote();
+        toast("Media removed from this post. It stays in your Media Library.", "ok");
+      });
+    }
+    function attachLibraryMedia(m, previewUrl) {
+      attachedMediaId = m.id;
+      attachedMedia = Object.assign({}, m, { previewUrl: previewUrl || m.previewUrl || m.url });
+      if (m.mediaType === "video") {
+        $("#mediaRequirement").value = "video";
+        if (previewUrl || m.url) $("#videoUrl").value = previewUrl || m.url;
+      } else {
+        if ($("#mediaRequirement").value === "none") $("#mediaRequirement").value = "image";
+        if (previewUrl || m.url) $("#imageUrl").value = previewUrl || m.url;
+        showImagePreview();
+      }
+      renderSelectedMedia(); showVideoNote();
+      toast("Media attached — it will be preserved when you save or schedule.", "ok");
+    }
+    async function openMediaPicker() {
+      openModal('<div class="row-between"><h2>Choose from Media Library</h2>' +
+        '<button type="button" class="btn btn-ghost btn-sm" data-close-btn>Close</button></div>' +
+        '<label class="search-box">' + icon("search") +
+        '<input id="pickerSearch" type="search" placeholder="Search filename" aria-label="Search media library"></label>' +
+        '<div id="pickerBody" class="mt">' + loading("Loading your media…") + "</div>");
+      var root = document.getElementById("modalRoot");
+      $all("[data-close-btn]", root).forEach(function (x) { x.addEventListener("click", closeModal); });
+      var items = [];
+      try {
+        var res = await API.get("/api/media?limit=200");
+        items = asArray(res.items || res.media || res).filter(function (m) {
+          return m && m.id && m.uploadStatus !== "failed" && m.generationStatus !== "failed";
+        });
+      } catch (e) {
+        $("#pickerBody", root).innerHTML = '<div class="alert alert-error">' + esc(errMsg(e)) + "</div>";
+        return;
+      }
+      function drawPicker() {
+        var q = ($("#pickerSearch", root).value || "").trim().toLowerCase();
+        var shown = items.filter(function (m) {
+          return !q || String(m.filename || "").toLowerCase().indexOf(q) !== -1;
+        });
+        $("#pickerBody", root).innerHTML = shown.length
+          ? '<div class="picker-grid">' + shown.map(function (m) {
+              var url = safeUrl(m.previewUrl || m.url);
+              return '<button type="button" class="picker-item" data-pick="' + esc(m.id) + '" aria-label="Preview ' + esc(m.filename || "media") + '">' +
+                (url && m.mediaType === "video"
+                  ? '<video src="' + esc(url) + '" preload="metadata" playsinline muted></video>'
+                  : url ? '<img src="' + esc(url) + '" alt="" loading="lazy">'
+                  : '<span class="thumb-placeholder">' + icon(m.mediaType === "video" ? "video" : "media") + "</span>") +
+                '<span class="picker-name">' + esc(m.filename || "Untitled media") + "</span>" +
+                '<span class="small muted">' + esc(m.mediaType || "image") +
+                (m.createdAt ? " · " + esc(fmtDate(m.createdAt)) : "") + "</span></button>";
+            }).join("") + "</div>"
+          : emptyState("media", items.length ? "Nothing matches" : "Your Media Library is empty",
+              items.length ? "Try another search." : "Upload or generate media in the Media Library first, then choose it here.");
+        $all("[data-pick]", root).forEach(function (b) {
+          b.addEventListener("click", function () {
+            var m = items.filter(function (x) { return String(x.id) === b.getAttribute("data-pick"); })[0];
+            if (m) previewPickerMedia(m, items);
+          });
+        });
+      }
+      $("#pickerSearch", root).addEventListener("input", drawPicker);
+      drawPicker();
+    }
+    async function previewPickerMedia(m, items) {
+      var root = document.getElementById("modalRoot");
+      var url = safeUrl(m.previewUrl || m.url);
+      try {
+        var r = await API.get("/api/media/" + encodeURIComponent(m.id) + "/url");
+        if (r.url) url = r.url;
+      } catch (e) { /* fall back to list preview */ }
+      openModal('<div class="row-between"><h2>' + esc(m.filename || "Media preview") + "</h2></div>" +
+        (url && m.mediaType === "video"
+          ? '<video class="preview" src="' + esc(url) + '" controls preload="metadata" playsinline></video>'
+          : url ? '<img class="preview" src="' + esc(url) + '" alt="' + esc(m.filename || "Media") + '">'
+          : '<div class="alert alert-warn">No preview available for this item.</div>') +
+        '<p class="small muted mt">' + esc(m.mediaType || "image") +
+        (m.createdAt ? " · " + esc(fmtDate(m.createdAt)) : "") + "</p>" +
+        '<div class="row mt"><button type="button" class="btn btn-ghost" id="pickerBackBtn">Back</button>' +
+        '<button type="button" class="btn btn-primary" id="pickerSelectBtn">Select this ' +
+        esc(m.mediaType === "video" ? "video" : "image") + "</button></div>");
+      $("#pickerBackBtn", root).addEventListener("click", openMediaPicker);
+      $("#pickerSelectBtn", root).addEventListener("click", function () {
+        closeModal(); attachLibraryMedia(m, url);
+      });
+    }
+    $("#chooseMediaBtn").addEventListener("click", openMediaPicker);
+    if (attachedMediaId) {
+      API.get("/api/media?limit=200").then(function (res) {
+        var found = asArray(res.items || res.media || res).filter(function (m) {
+          return String(m.id) === String(attachedMediaId);
+        })[0];
+        if (found) attachedMedia = found;
+        renderSelectedMedia();
+      }).catch(function () { renderSelectedMedia(); });
+    }
+
 
     async function generate(btn) {
       var topic = $("#topic").value.trim();

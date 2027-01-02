@@ -107,6 +107,24 @@ function deriveMediaStatus(requirement, { imageUrl, videoUrl, mediaId }) {
   return 'ready';
 }
 
+
+/** Validate a Media Library attachment: must exist and match requirement. */
+async function validateAttachedMedia(env, mediaId, mediaRequirement) {
+  if (!mediaId) return null;
+  const row = await env.DB.prepare('SELECT * FROM media_items WHERE id = ?').bind(String(mediaId)).first();
+  if (!row) throw new ApiError(400, 'validation_error', 'Selected media was not found in your Media Library. Choose another item.');
+  if ((row.upload_status && row.upload_status !== 'ready') || row.generation_status === 'failed') {
+    throw new ApiError(400, 'validation_error', 'Selected media is not ready. Replace or choose another item in the Media Library.');
+  }
+  if (mediaRequirement === 'video' && row.media_type !== 'video') {
+    throw new ApiError(400, 'validation_error', 'This post requires a video — choose a video from your Media Library or upload your own.');
+  }
+  if (mediaRequirement === 'image' && row.media_type !== 'image') {
+    throw new ApiError(400, 'validation_error', 'This post requires an image — choose an image from your Media Library.');
+  }
+  return row;
+}
+
 async function notifyVideoRequired(db, item) {
   await notify(db, {
     type: 'video_required',
@@ -175,6 +193,7 @@ async function createContentItem(env, input, { forceStatus = null, actor = 'owne
   const scheduledAt = validateOptionalDate(input.scheduledAt, 'scheduledAt') ?? null;
   const mediaRequirement = validateMediaRequirement(input.mediaRequirement);
   const mediaId = input.mediaId ? String(input.mediaId) : null;
+  await validateAttachedMedia(env, mediaId, mediaRequirement);
   const mediaStatus = deriveMediaStatus(mediaRequirement, { imageUrl, videoUrl, mediaId });
   const { classification, reasons } = classifyContent({ category, caption, topic, title }, modes);
 
@@ -431,6 +450,7 @@ async function handleUpdateContent(request, env, id) {
     mediaRequirement: validateMediaRequirement(body.mediaRequirement, current.mediaRequirement || 'none'),
     mediaId: body.mediaId !== undefined ? (body.mediaId ? String(body.mediaId) : null) : current.mediaId,
   };
+  await validateAttachedMedia(env, merged.mediaId, merged.mediaRequirement);
   merged.mediaStatus = deriveMediaStatus(merged.mediaRequirement, merged);
   const modes = await getCategoryModes(env.DB);
   if (!(merged.category in modes)) throw new ApiError(400, 'validation_error', `Unknown category: ${merged.category}`);
